@@ -144,7 +144,7 @@ only the exact `gryphon-v*` namespace reaches the protected release job.
 Legacy `gryphon-linux-v*` tags remain immutable historical records and no
 longer trigger publication.
 
-Release `0.1.8` pins the verified Updater `0.6.17` installer. Publication first
+Release `0.1.9` pins the verified Updater `0.6.17` installer. Publication first
 stages a prerelease, anonymously verifies all eight files, both signed runtime
 manifests and their archives against the Updater trust pin, then enables stable
 and latest discovery. Archive checks inspect ARM64 metadata without claiming
@@ -165,3 +165,5 @@ corepack pnpm verify
 ```
 
 The current six-service deployment, trust, recovery and acceptance contract is documented in [Deployment readiness](DEPLOYMENT_READINESS.md).
+
+Public stable/latest metadata is observed without cached API responses and must converge within a bounded verification window. Persistent mismatches fail the release.

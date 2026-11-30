@@ -8,7 +8,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
+import urllib.error
 
 
 def asset_names():
@@ -55,7 +57,8 @@ class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
 
 def download(url, target, maximum):
     if not url.startswith('https://'): raise ValueError('HTTPS required')
-    request = urllib.request.Request(url, headers={'User-Agent': 'gryphon-anonymous-verifier'})
+    request = urllib.request.Request(url, headers={'User-Agent': 'gryphon-anonymous-verifier',
+                                                  'Cache-Control': 'no-cache'})
     h, size = hashlib.sha256(), 0
     with urllib.request.build_opener(HTTPSRedirect).open(request, timeout=120) as r, target.open('xb') as f:
         if r.status != 200: raise ValueError('Anonymous download rejected')
@@ -69,7 +72,7 @@ def download(url, target, maximum):
 def api(repo, route):
     with tempfile.TemporaryDirectory() as temp:
         p = Path(temp) / 'response.json'
-        download('https://api.github.com/repos/' + repo + route, p, 2 * 1024**2)
+        download('https://api.github.com/repos/' + repo + route + '?observed=' + str(time.time_ns()), p, 2 * 1024**2)
         return json.loads(p.read_bytes())
 
 
@@ -95,6 +98,20 @@ def verify_metadata(repo, version, revision, directory, stable):
     return release
 
 
+def verify_stable_metadata(repo, version, revision, directory, attempts=12, delay=5):
+    # Public API replicas may briefly retain the pre-promotion release state.
+    # Retry observations only; never rebuild, replace assets or accept stale state.
+    for attempt in range(attempts):
+        try:
+            release = verify_metadata(repo, version, revision, directory, True)
+            if api(repo, '/releases/latest')['id'] != release['id']:
+                raise ValueError('Latest mismatch')
+            return release
+        except (ValueError, urllib.error.URLError):
+            if attempt + 1 == attempts: raise
+            time.sleep(delay)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--directory', required=True, type=Path)
@@ -103,10 +120,10 @@ def main():
     p.add_argument('--stable-metadata-only', action='store_true')
     a = p.parse_args()
     if a.repository != 'psewdon1m-exocortex/gryphon': raise ValueError('Unexpected repository')
-    release = verify_metadata(a.repository, a.version, a.revision, a.directory, a.stable_metadata_only)
     if a.stable_metadata_only:
-        if api(a.repository, '/releases/latest')['id'] != release['id']: raise ValueError('Latest mismatch')
+        release = verify_stable_metadata(a.repository, a.version, a.revision, a.directory)
     else:
+        release = verify_metadata(a.repository, a.version, a.revision, a.directory, False)
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp)
             for item in release['assets']:
