@@ -35,6 +35,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: grep -Fx 'RuntimeDirectoryPreserve=yes' packaging/linux/gryphon.service
       - run: pnpm verify
+      - name: Reject unsafe or mismatched published archives
+        run: python3 scripts/test-verify-published-assets.py
 
   pre-push-gate:
     needs: verify

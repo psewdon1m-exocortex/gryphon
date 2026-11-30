@@ -28,6 +28,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - run: python3 scripts/test-verify-published-assets.py
+      - name: Require current main before release assembly
+        run: |
+          git fetch --no-tags origin main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
       - name: Build signed-by-checksum release assets
         shell: bash
         run: |
@@ -82,4 +87,16 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" release/*.tar.gz release/*.json release/*.pem release/bootstrap.sh \
-            --verify-tag --latest=false --title "$GITHUB_REF_NAME" --generate-notes
+            --verify-tag --prerelease --latest=false --title "$GITHUB_REF_NAME" --generate-notes
+      - name: Verify anonymous bytes, signatures, archives and exact source
+        run: |
+          unset GH_TOKEN GITHUB_TOKEN
+          python3 scripts/verify-published-assets.py --directory release --trust updater-input/updater/release-trust/gryphon.pem --version "${GITHUB_REF_NAME#gryphon-v}" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
+      - name: Promote only the verified release to stable and latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest=true
+      - name: Confirm final anonymous stable discovery
+        run: |
+          unset GH_TOKEN GITHUB_TOKEN
+          python3 scripts/verify-published-assets.py --directory release --trust updater-input/updater/release-trust/gryphon.pem --version "${GITHUB_REF_NAME#gryphon-v}" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --stable-metadata-only

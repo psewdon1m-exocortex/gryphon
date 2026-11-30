@@ -123,7 +123,7 @@ runtime-labelled archives plus `exocortex.gryphon.release.v1` manifests. For a
 first installation, use the signed release's `bootstrap.sh` on an empty host
 or `sudo updater tui` → Gryphon → Install Gryphon. Both paths install or reuse
 one host Updater and one Gryphon daemon; neither requires a registered service
-or Kernel connection for local process health. The `0.1.7` release declares
+or Kernel connection for local process health. Releases from `0.1.7` declare
 `hostDependencyProtocol: 1` for this headless contract. Older archives are
 rejected by new host installers.
 Gryphon's private signing key remains only in GitHub Secrets; the protected
@@ -143,6 +143,12 @@ The CI workflow also accepts plain `v*` tags for verification-only evidence;
 only the exact `gryphon-v*` namespace reaches the protected release job.
 Legacy `gryphon-linux-v*` tags remain immutable historical records and no
 longer trigger publication.
+
+Release `0.1.8` pins the verified Updater `0.6.17` installer. Publication first
+stages a prerelease, anonymously verifies all eight files, both signed runtime
+manifests and their archives against the Updater trust pin, then enables stable
+and latest discovery. Archive checks inspect ARM64 metadata without claiming
+native ARM64 execution.
 
 Subsequent checks and updates are performed through `sudo updater tui` for the one shared host instance. Updater resolves
 `repositories.gryphon.url` through Updater's own scoped Kernel connection, or

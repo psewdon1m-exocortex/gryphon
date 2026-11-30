@@ -1,6 +1,6 @@
 {
   "name": "@exocortex/gryphon",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "hostDependencyProtocol": 1,
   "private": true,
   "type": "module",
