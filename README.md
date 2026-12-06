@@ -40,6 +40,8 @@ For the tagged workflow, a maintainer supplies the reviewed JSON through the
 repository variable `GRYPHON_PART12_EVIDENCE`. The gate validates the identity
 and complete hash map and records the evidence file's own SHA-256. Signing and
 publication recheck that identity against the same evidence and assets.
+The release build pins the bundled Node runtime and uses the source commit's
+timestamp to make rebuilds comparable byte for byte.
 
 Gryphon is the single Telegram transport gateway for Exocortex services. It owns adapter provider tokens, webhooks, update deduplication, Telegram identity bindings, service connections, callback buttons and outbound delivery. Chronos, Saturn and Mastermind expose authenticated internal command endpoints and do not talk to Telegram directly.
 
