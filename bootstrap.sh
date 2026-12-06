@@ -53,7 +53,7 @@ PY
 )
 printf '%s  %s\n' "$expected" "$work/$artifact" | sha256sum -c - >/dev/null || fail 'helper archive digest mismatch'
 if ! command -v updater >/dev/null 2>&1 || ! updater host capabilities >/dev/null 2>&1; then
-  updater_base="https://github.com/psewdon1m-exocortex/updater/releases/download/updater-v$updater_version"
+  updater_base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$updater_version"
   curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --max-filesize 1048576 "$updater_base/bootstrap.sh" -o "$work/updater-bootstrap.sh"
   printf '%s  %s\n' "$updater_bootstrap_sha" "$work/updater-bootstrap.sh" | sha256sum -c - >/dev/null || fail 'pinned Updater bootstrap digest mismatch'
   sh "$work/updater-bootstrap.sh"

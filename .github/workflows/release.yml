@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           updater_version="$(cat .release/updater.version)"
           mkdir -p updater-input
-          gh release download "updater-v${updater_version}" --repo psewdon1m-exocortex/updater --dir updater-input --pattern "updater-${updater_version}-install.tar.gz"
+          gh release download "updater-v${updater_version}" --repo psewdon1m-exocortex/servitor --dir updater-input --pattern "updater-${updater_version}-install.tar.gz"
           printf '%s  %s\n' "$(cat .release/updater.sha256)" "updater-input/updater-${updater_version}-install.tar.gz" | sha256sum -c -
           tar -xzf "updater-input/updater-${updater_version}-install.tar.gz" -C updater-input
           updater-input/updater/updater-linux-amd64 host capabilities | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("schema")=="exocortex.updater.host-dependencies.v1" and d.get("api_version")==1'
