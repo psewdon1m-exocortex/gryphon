@@ -144,9 +144,10 @@ only the exact `gryphon-v*` namespace reaches the protected release job.
 Legacy `gryphon-linux-v*` tags remain immutable historical records and no
 longer trigger publication.
 
-Release `0.1.9` pins the verified Updater `0.6.17` installer. Publication first
+Release candidate `0.1.10` pins the signed Servitor `0.6.19` transition
+installer and its exact-version bootstrap. Publication first
 stages a prerelease, anonymously verifies all eight files, both signed runtime
-manifests and their archives against the Updater trust pin, then enables stable
+manifests and their archives against the host's existing Gryphon trust pin, then enables stable
 and latest discovery. Archive checks inspect ARM64 metadata without claiming
 native ARM64 execution.
 
