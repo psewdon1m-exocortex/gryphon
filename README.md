@@ -22,9 +22,10 @@ Before a service-qualified release is finalized, evaluate every active ID in
 [Part 12](https://github.com/psewdon1m-exocortex/general/blob/main/PART_12_KNOWN_DEPLOYMENT_AND_OPERATIONS_PROBLEMS.md) against the exact candidate. Retain
 `known-problems-report.json` bound to the service revision, qualified tag,
 immutable central-documentation revision and catalog digest. Missing, stale,
-failed, unknown or unsupported `N/A` evidence blocks publication. This is a
-normative release requirement; until the repository workflow generates and
-enforces that report, the release pipeline remains an implementation gap.
+failed, unknown or unsupported `N/A` evidence blocks publication. The release
+workflow stops before signing whenever a Part 12 check lacks candidate-specific
+evidence. Run **Release Gryphon** manually on `main` to build and inspect the
+unsigned candidate and its qualification report without requesting a signing key.
 
 Gryphon is the single Telegram transport gateway for Exocortex services. It owns adapter provider tokens, webhooks, update deduplication, Telegram identity bindings, service connections, callback buttons and outbound delivery. Chronos, Saturn and Mastermind expose authenticated internal command endpoints and do not talk to Telegram directly.
 
@@ -145,11 +146,11 @@ Legacy `gryphon-linux-v*` tags remain immutable historical records and no
 longer trigger publication.
 
 Release candidate `0.1.10` pins the signed Servitor `0.6.19` transition
-installer and its exact-version bootstrap. Publication first
-stages a prerelease, anonymously verifies all eight files, both signed runtime
-manifests and their archives against the host's existing Gryphon trust pin, then enables stable
-and latest discovery. Archive checks inspect ARM64 metadata without claiming
-native ARM64 execution.
+installer and its exact-version bootstrap. The candidate runs the packaged AMD64
+CLI and daemon before signing. Publication stages a prerelease, anonymously
+verifies the eight payload files against the host's existing Gryphon trust pin,
+and attaches the final qualification report before enabling stable discovery.
+Archive checks inspect ARM64 metadata without claiming native ARM64 execution.
 
 Subsequent checks and updates are performed through `sudo updater tui` for the one shared host instance. Updater resolves
 `repositories.gryphon.url` through Updater's own scoped Kernel connection, or

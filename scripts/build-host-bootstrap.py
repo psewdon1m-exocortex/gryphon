@@ -20,8 +20,9 @@ for before, after in {
     "__HOST_HELPER_PUBLIC_KEY_BASE64__": base64.b64encode(Path(public_key).read_bytes()).decode(),
     "__UPDATER_VERSION__": updater_version,
     "__UPDATER_BOOTSTRAP_SHA256__": updater_sha,
+    "__RELEASE_DOWNLOAD_SOURCE__": (root / "scripts/release_download.py").read_text().rstrip(),
 }.items():
     assert before in source
     source = source.replace(before, after)
-assert "__HOST_HELPER_" not in source and "__UPDATER_" not in source
+assert "__HOST_HELPER_" not in source and "__UPDATER_" not in source and "__RELEASE_DOWNLOAD_" not in source
 Path(output).write_text(source, encoding="utf-8", newline="\n")

@@ -4,21 +4,31 @@ on:
   push:
     tags:
       - "gryphon-v*"
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   quality-gate:
-    permissions:
-      contents: read
     uses: ./.github/workflows/ci.yml
 
-  release:
+  candidate:
     needs: quality-gate
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.identity.outputs.tag }}
+      version: ${{ steps.identity.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: psewdon1m-exocortex/general
+          ref: 65b2f5461a4499243024f4125fb7d4db3df89ad6
+          path: .central-policy
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: "12.3.4"
@@ -28,75 +38,207 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
-      - run: python3 scripts/test-verify-published-assets.py
-      - name: Require current main before release assembly
-        run: |
-          git fetch --no-tags origin main
-          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
-      - name: Build signed-by-checksum release assets
+      - name: Require current main and derive exact candidate identity
+        id: identity
         shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#gryphon-v}"
-          [[ "$GITHUB_REF_NAME" == "gryphon-v${version}" ]]
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
-          package_version="$(node -p 'require("./package.json").version')"
-          test "$version" = "$package_version"
-          mkdir -p release/root/packaging/linux
-          cp -R dist release/root/dist
-          cp package.json release/root/package.json
-          cp packaging/linux/install.sh packaging/linux/gryphon.service packaging/linux/gryphonctl packaging/linux/README.md release/root/packaging/linux/
+          git fetch --no-tags origin refs/heads/main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          tag="gryphon-v$version"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = "refs/tags/$tag"
+          else
+            test "$GITHUB_REF" = "refs/heads/main"
+          fi
+          printf 'tag=%s\nversion=%s\n' "$tag" "$version" >> "$GITHUB_OUTPUT"
+      - name: Assemble immutable runtime archives and manifest inputs
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/gryphon-root"
+          mkdir -p release "$root/packaging/linux" "$root/runtime"
+          cp -R dist "$root/dist"
+          cp package.json "$root/package.json"
+          cp packaging/linux/{install.sh,gryphon.service,gryphonctl,README.md} "$root/packaging/linux/"
           node_version="$(node -p 'process.version')"
-          curl --fail --silent --show-error --proto '=https' --proto-redir '=https' "https://nodejs.org/dist/${node_version}/SHASUMS256.txt" -o release/SHASUMS256.txt
+          base="https://nodejs.org/dist/$node_version"
+          temp="$RUNNER_TEMP/gryphon-node-input"
+          mkdir "$temp"
+          python3 scripts/release_download.py "$base/SHASUMS256.txt" "$temp/SHASUMS256.txt" 1048576 75
           for runtime in linux-x64 linux-arm64; do
-            node_archive="node-${node_version}-${runtime}.tar.xz"
-            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' "https://nodejs.org/dist/${node_version}/${node_archive}" -o "release/${node_archive}"
-            (cd release && grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
-            mkdir -p release/root/runtime
-            tar -xJOf "release/${node_archive}" "node-${node_version}-${runtime}/bin/node" > release/root/runtime/node
-            chmod 0755 release/root/runtime/node
-            artifact="gryphon-linux-${runtime}.tar.gz"
-            tar -C release/root -czf "release/${artifact}" .
-            checksum="$(sha256sum "release/${artifact}" | cut -d' ' -f1)"
-            printf '{\n  "schema": "exocortex.gryphon.release.v1",\n  "product": "gryphon-linux",\n  "version": "%s",\n  "runtime": "%s",\n  "artifact": "%s",\n  "sha256": "%s"\n}\n' "$version" "$runtime" "$artifact" "$checksum" >"release/gryphon-linux-release-${runtime}.json"
+            node_archive="node-$node_version-$runtime.tar.xz"
+            python3 scripts/release_download.py "$base/$node_archive" "$temp/$node_archive" 134217728 180
+            (cd "$temp" && grep "  $node_archive$" SHASUMS256.txt | sha256sum --check --strict -)
+            tar -xJOf "$temp/$node_archive" "node-$node_version-$runtime/bin/node" > "$root/runtime/node"
+            chmod 0755 "$root/runtime/node"
+            artifact="gryphon-linux-$runtime.tar.gz"
+            tar -C "$root" -czf "release/$artifact" .
+            checksum="$(sha256sum "release/$artifact" | cut -d' ' -f1)"
+            printf '{\n  "schema": "exocortex.gryphon.release.v1",\n  "product": "gryphon-linux",\n  "version": "%s",\n  "runtime": "%s",\n  "artifact": "%s",\n  "sha256": "%s"\n}\n' "$VERSION" "$runtime" "$artifact" "$checksum" > "release/gryphon-linux-release-$runtime.json"
           done
-      - name: Sign trusted release manifest
+      - name: Verify the pinned Servitor inputs and render the versioned bootstrap
         env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: node scripts/sign-release.mjs --export-public-key release/gryphon.pem release/gryphon-linux-release-linux-x64.json release/gryphon-linux-release-linux-arm64.json
-      - name: Require a pinned Updater and build the exact helper bootstrap
-        env:
-          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.identity.outputs.version }}
+        shell: bash
         run: |
           set -euo pipefail
           updater_version="$(cat .release/updater.version)"
-          mkdir -p updater-input
-          gh release download "updater-v${updater_version}" --repo psewdon1m-exocortex/servitor --dir updater-input --pattern "updater-${updater_version}-install.tar.gz"
-          printf '%s  %s\n' "$(cat .release/updater.sha256)" "updater-input/updater-${updater_version}-install.tar.gz" | sha256sum -c -
-          tar -xzf "updater-input/updater-${updater_version}-install.tar.gz" -C updater-input
-          updater-input/updater/updater-linux-amd64 host capabilities | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("schema")=="exocortex.updater.host-dependencies.v1" and d.get("api_version")==1'
-          python3 scripts/build-host-bootstrap.py gryphon "${GITHUB_REF_NAME#gryphon-v}" release/gryphon.pem release/bootstrap.sh
+          [[ "$updater_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$updater_version"
+          temp="$RUNNER_TEMP/gryphon-servitor-input"
+          mkdir "$temp"
+          bundle="updater-$updater_version-install.tar.gz"
+          python3 scripts/release_download.py "$base/$bundle" "$temp/$bundle" 134217728 120
+          python3 scripts/release_download.py "$base/bootstrap.sh" "$temp/bootstrap.sh" 1048576 60
+          printf '%s  %s\n' "$(cat .release/updater.sha256)" "$temp/$bundle" "$(cat .release/updater-bootstrap.sha256)" "$temp/bootstrap.sh" | sha256sum -c -
+          tar -xOzf "$temp/$bundle" updater/release-trust/gryphon.pem > release/gryphon.pem
+          tar -xOzf "$temp/$bundle" updater/updater-linux-amd64 > "$temp/updater"
+          chmod 0755 "$temp/updater"
+          test "$("$temp/updater" version)" = "$updater_version"
+          "$temp/updater" host capabilities | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("schema")=="exocortex.updater.host-dependencies.v1" and d.get("api_version")==1'
+          python3 scripts/build-host-bootstrap.py gryphon "$VERSION" release/gryphon.pem release/bootstrap.sh
           sh -n release/bootstrap.sh
-      - name: Publish immutable release
+      - name: Verify exact archive payloads and execute the native Gryphon candidate
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+        run: python3 scripts/verify-release-candidate.py release "$VERSION"
+      - name: Require the candidate-specific Part 12 report before signing
+        env:
+          TAG: ${{ steps.identity.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          options=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then options+=(--diagnostic); fi
+          python3 scripts/known-problems-gate.py pre --docs .central-policy --tag "$TAG" \
+            --assets release --report release/known-problems-pre-signing.json "${options[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gryphon-candidate-${{ github.run_attempt }}
+          path: release/
+          if-no-files-found: error
+
+  sign:
+    if: github.event_name == 'push'
+    needs: candidate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: psewdon1m-exocortex/general
+          ref: 65b2f5461a4499243024f4125fb7d4db3df89ad6
+          path: .central-policy
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: gryphon-candidate-${{ github.run_attempt }}
+          path: release/
+      - name: Recheck the same qualified unsigned candidate
+        run: >-
+          python3 scripts/known-problems-gate.py verify --docs .central-policy
+          --tag "$GITHUB_REF_NAME" --assets release
+          --pre-report release/known-problems-pre-signing.json
+      - name: Sign with the incumbent Gryphon identity
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          signer="$RUNNER_TEMP/gryphon-signer.pem"
+          node scripts/sign-release.mjs --export-public-key "$signer" release/gryphon-linux-release-{linux-x64,linux-arm64}.json
+          cmp <(openssl pkey -pubin -in "$signer" -outform DER) <(openssl pkey -pubin -in release/gryphon.pem -outform DER)
+          for manifest in release/gryphon-linux-release-{linux-x64,linux-arm64}.json; do
+            python3 scripts/verify-release-manifest.py "$manifest" "$manifest.sig.json" release/gryphon.pem
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gryphon-signed-${{ github.run_attempt }}
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: [candidate, sign]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.candidate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: psewdon1m-exocortex/general
+          ref: 65b2f5461a4499243024f4125fb7d4db3df89ad6
+          path: .central-policy
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gryphon-signed-${{ github.run_attempt }}
+          path: release/
+      - name: Stage the signed release without moving stable discovery
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          python3 scripts/known-problems-gate.py verify --docs .central-policy \
+            --tag "$GITHUB_REF_NAME" --assets release --pre-report release/known-problems-pre-signing.json
+          for manifest in release/gryphon-linux-release-{linux-x64,linux-arm64}.json; do
+            python3 scripts/verify-release-manifest.py "$manifest" "$manifest.sig.json" release/gryphon.pem
+          done
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "Release $GITHUB_REF_NAME already exists and will not be replaced." >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" release/*.tar.gz release/*.json release/*.pem release/bootstrap.sh \
+          gh release create "$GITHUB_REF_NAME" release/gryphon-linux-{linux-x64,linux-arm64}.tar.gz \
+            release/gryphon-linux-release-{linux-x64,linux-arm64}.json{,.sig.json} \
+            release/gryphon.pem release/bootstrap.sh \
             --verify-tag --prerelease --latest=false --title "$GITHUB_REF_NAME" --generate-notes
-      - name: Verify anonymous bytes, signatures, archives and exact source
+      - name: Verify anonymous signed bytes, then produce final Part 12 evidence
+        shell: bash
         run: |
+          set -euo pipefail
           unset GH_TOKEN GITHUB_TOKEN
-          python3 scripts/verify-published-assets.py --directory release --trust updater-input/updater/release-trust/gryphon.pem --version "${GITHUB_REF_NAME#gryphon-v}" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
-      - name: Promote only the verified release to stable and latest
+          python3 scripts/verify-published-assets.py --directory release --trust release/gryphon.pem \
+            --version "$VERSION" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
+          python3 scripts/known-problems-gate.py final --docs .central-policy \
+            --tag "$GITHUB_REF_NAME" --assets release --pre-report release/known-problems-pre-signing.json \
+            --report release/known-problems-report.json
+      - name: Attach final evidence and promote after another anonymous verification
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest=true
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" release/known-problems-report.json
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/verify-published-assets.py --directory release \
+            --trust release/gryphon.pem --version "$VERSION" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --with-report
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest=true
       - name: Confirm final anonymous stable discovery
+        shell: bash
         run: |
           unset GH_TOKEN GITHUB_TOKEN
-          python3 scripts/verify-published-assets.py --directory release --trust updater-input/updater/release-trust/gryphon.pem --version "${GITHUB_REF_NAME#gryphon-v}" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --stable-metadata-only
+          python3 scripts/verify-published-assets.py --directory release --trust release/gryphon.pem \
+            --version "$VERSION" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --stable-metadata-only --with-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gryphon-release-evidence-${{ github.run_attempt }}
+          path: release/known-problems*.json
+          if-no-files-found: error

@@ -10,16 +10,20 @@ updater_bootstrap_sha='__UPDATER_BOOTSTRAP_SHA256__'
 repository="psewdon1m-exocortex/$helper"
 base="https://github.com/$repository/releases/download/$helper-v$version"
 fail() { printf '%s\n' "$helper bootstrap: $*" >&2; exit 1; }
+download() {
+  python3 - "$@" <<'GRYPHON_RELEASE_DOWNLOAD'
+__RELEASE_DOWNLOAD_SOURCE__
+GRYPHON_RELEASE_DOWNLOAD
+}
 [ "$(id -u)" -eq 0 ] || fail 'run as root'
 for command in curl openssl python3 sha256sum; do command -v "$command" >/dev/null 2>&1 || fail "$command is required"; done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 printf '%s' "$public_key" | openssl base64 -d -A >"$work/$helper.pem" || fail 'embedded release key is invalid'
 manifest="$helper-linux-release-linux-x64.json"
-curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 1048576 \
-  "https://api.github.com/repos/$repository/releases/tags/$helper-v$version" -o "$work/published.json"
-curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 --max-filesize 2097152 "$base/$manifest" -o "$work/$manifest"
-curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 --max-filesize 16384 "$base/$manifest.sig.json" -o "$work/$manifest.sig.json"
+download "https://api.github.com/repos/$repository/releases/tags/$helper-v$version" "$work/published.json" 1048576 60
+download "$base/$manifest" "$work/$manifest" 2097152 90
+download "$base/$manifest.sig.json" "$work/$manifest.sig.json" 16384 90
 artifact=$(python3 - "$work" "$helper" "$version" <<'PY'
 import base64, hashlib, json, pathlib, re, subprocess, sys
 root, helper, version = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -45,7 +49,7 @@ assert re.fullmatch(r'[a-f0-9]{64}', manifest.get('sha256',''))
 print(manifest['artifact'])
 PY
 ) || fail 'signed helper release is invalid'
-curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 300 --max-filesize 268435456 "$base/$artifact" -o "$work/$artifact"
+download "$base/$artifact" "$work/$artifact" 268435456 300
 expected=$(python3 - "$work/$manifest" <<'PY'
 import json,sys
 print(json.load(open(sys.argv[1]))['sha256'])
@@ -54,7 +58,7 @@ PY
 printf '%s  %s\n' "$expected" "$work/$artifact" | sha256sum -c - >/dev/null || fail 'helper archive digest mismatch'
 if ! command -v updater >/dev/null 2>&1 || ! updater host capabilities >/dev/null 2>&1; then
   updater_base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$updater_version"
-  curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 --max-filesize 1048576 "$updater_base/bootstrap.sh" -o "$work/updater-bootstrap.sh"
+  download "$updater_base/bootstrap.sh" "$work/updater-bootstrap.sh" 1048576 120
   printf '%s  %s\n' "$updater_bootstrap_sha" "$work/updater-bootstrap.sh" | sha256sum -c - >/dev/null || fail 'pinned Updater bootstrap digest mismatch'
   sh "$work/updater-bootstrap.sh"
 fi

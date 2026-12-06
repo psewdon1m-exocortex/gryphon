@@ -9,14 +9,16 @@ import sys
 import tarfile
 import tempfile
 import time
-import urllib.request
-import urllib.error
+from release_download import download as download_bounded
 
 
-def asset_names():
-    return {'bootstrap.sh', 'gryphon.pem', *(name for r in ('linux-x64', 'linux-arm64')
+def asset_names(with_report=False):
+    names = {'bootstrap.sh', 'gryphon.pem', *(name for r in ('linux-x64', 'linux-arm64')
         for name in (f'gryphon-linux-{r}.tar.gz', f'gryphon-linux-release-{r}.json',
                      f'gryphon-linux-release-{r}.json.sig.json'))}
+    if with_report:
+        names.add('known-problems-report.json')
+    return names
 
 
 def validate_archive(filename, version, runtime):
@@ -49,24 +51,10 @@ def validate_archive(filename, version, runtime):
     return len(seen)
 
 
-class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.startswith('https://'): raise ValueError('Non-HTTPS redirect refused')
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 def download(url, target, maximum):
-    if not url.startswith('https://'): raise ValueError('HTTPS required')
-    request = urllib.request.Request(url, headers={'User-Agent': 'gryphon-anonymous-verifier',
-                                                  'Cache-Control': 'no-cache'})
-    h, size = hashlib.sha256(), 0
-    with urllib.request.build_opener(HTTPSRedirect).open(request, timeout=120) as r, target.open('xb') as f:
-        if r.status != 200: raise ValueError('Anonymous download rejected')
-        while block := r.read(1024**2):
-            size += len(block)
-            if size > maximum: raise ValueError('Download exceeds limit')
-            h.update(block);f.write(block)
-    return size, h.hexdigest()
+    download_bounded(url, target, maximum, 120)
+    with target.open('rb') as handle:
+        return target.stat().st_size, hashlib.file_digest(handle, 'sha256').hexdigest()
 
 
 def api(repo, route):
@@ -76,7 +64,7 @@ def api(repo, route):
         return json.loads(p.read_bytes())
 
 
-def verify_metadata(repo, version, revision, directory, stable):
+def verify_metadata(repo, version, revision, directory, stable, with_report=False):
     tag = 'gryphon-v' + version
     release = api(repo, '/releases/tags/' + tag)
     if release['draft'] or release['prerelease'] == stable or release['tag_name'] != tag:
@@ -87,7 +75,7 @@ def verify_metadata(repo, version, revision, directory, stable):
         ref = api(repo, '/git/tags/' + ref['sha'])['object']
     if ref['type'] != 'commit' or ref['sha'] != revision: raise ValueError('Tag/source mismatch')
     assets = {a['name']: a for a in release['assets']}
-    if len(assets) != len(release['assets']) or set(assets) != asset_names():
+    if len(assets) != len(release['assets']) or set(assets) != asset_names(with_report):
         raise ValueError('Published inventory mismatch')
     for name, a in assets.items():
         raw = (directory / name).read_bytes()
@@ -98,16 +86,16 @@ def verify_metadata(repo, version, revision, directory, stable):
     return release
 
 
-def verify_stable_metadata(repo, version, revision, directory, attempts=12, delay=5):
+def verify_stable_metadata(repo, version, revision, directory, attempts=12, delay=5, with_report=False):
     # Public API replicas may briefly retain the pre-promotion release state.
     # Retry observations only; never rebuild, replace assets or accept stale state.
     for attempt in range(attempts):
         try:
-            release = verify_metadata(repo, version, revision, directory, True)
+            release = verify_metadata(repo, version, revision, directory, True, with_report)
             if api(repo, '/releases/latest')['id'] != release['id']:
                 raise ValueError('Latest mismatch')
             return release
-        except (ValueError, urllib.error.URLError):
+        except ValueError:
             if attempt + 1 == attempts: raise
             time.sleep(delay)
 
@@ -118,12 +106,13 @@ def main():
     p.add_argument('--trust', required=True, type=Path)
     for name in ('version', 'revision', 'repository'): p.add_argument('--' + name, required=True)
     p.add_argument('--stable-metadata-only', action='store_true')
+    p.add_argument('--with-report', action='store_true')
     a = p.parse_args()
     if a.repository != 'psewdon1m-exocortex/gryphon': raise ValueError('Unexpected repository')
     if a.stable_metadata_only:
-        release = verify_stable_metadata(a.repository, a.version, a.revision, a.directory)
+        release = verify_stable_metadata(a.repository, a.version, a.revision, a.directory, with_report=a.with_report)
     else:
-        release = verify_metadata(a.repository, a.version, a.revision, a.directory, False)
+        release = verify_metadata(a.repository, a.version, a.revision, a.directory, False, a.with_report)
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp)
             for item in release['assets']:
@@ -145,8 +134,8 @@ def main():
                     raise ValueError('Manifest identity/payload mismatch')
                 validate_archive(dest / artifact, a.version, runtime)
     print(json.dumps(dict(status='PASS_STABLE_LATEST_METADATA' if a.stable_metadata_only else
-          'PASS_ANONYMOUS_EXACT8_SIGNED_ASSETS_TRUST_ARCHIVES_AND_SOURCE', version=a.version,
-          revision=a.revision, assets=8, anonymous=True, nativeARM64Execution=False)))
+          'PASS_ANONYMOUS_SIGNED_ASSETS_TRUST_ARCHIVES_AND_SOURCE', version=a.version,
+          revision=a.revision, assets=len(asset_names(a.with_report)), anonymous=True, nativeARM64Execution=False)))
 
 
 if __name__ == '__main__': main()

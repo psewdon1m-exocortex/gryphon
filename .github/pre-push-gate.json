@@ -19,7 +19,9 @@
       "evidence": [
         "DEPLOYMENT_READINESS.md",
         "packaging/linux/install.sh",
-        ".github/workflows/release.yml"
+        ".github/workflows/release.yml",
+        "scripts/verify-release-candidate.py",
+        "scripts/test-release-download.py"
       ]
     },
     "internal_documentation": {
