@@ -94,7 +94,7 @@ async function connect(test: ReturnType<typeof fixture>, input: {
   readonly serviceToken: string;
 }) {
   fs.mkdirSync(test.config.clientsDirectory, { recursive: true });
-  fs.writeFileSync(path.join(test.config.clientsDirectory, `${input.serviceId}.token`), input.serviceToken);
+  fs.writeFileSync(path.join(test.config.clientsDirectory, `${input.serviceId}.token`), input.serviceToken, { mode: 0o600 });
   const connected = await test.gateway.connectBot({ alias: input.alias, botToken: input.botToken });
   if (!test.gateway.botPaired(connected.bot.id)) {
     const pairing = test.gateway.issueBotLink(connected.bot.id);
@@ -122,8 +122,8 @@ describe("Gryphon gateway", () => {
     const token = "100009:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii";
     const test = fixture({ [token]: { id: "19", username: "owner_bot" } });
     fs.mkdirSync(test.config.clientsDirectory, { recursive: true });
-    fs.writeFileSync(path.join(test.config.clientsDirectory, "chronos.token"), "service-secret-token-value-0001");
-    fs.writeFileSync(path.join(test.config.clientsDirectory, "saturn.token"), "saturn-service-secret-token-0002");
+    fs.writeFileSync(path.join(test.config.clientsDirectory, "chronos.token"), "service-secret-token-value-0001", { mode: 0o600 });
+    fs.writeFileSync(path.join(test.config.clientsDirectory, "saturn.token"), "saturn-service-secret-token-0002", { mode: 0o600 });
     const created = await test.gateway.connectBot({ alias: "owner", botToken: token });
     expect(test.gateway.serviceBots("Bearer service-secret-token-value-0001").bots).toEqual([]);
     expect(() => test.gateway.connectService("Bearer service-secret-token-value-0001", { botId: created.bot.id, commandPrefix: "chronos", adapterUrl: "http://chronos.test/internal/gryphon/command" }))
@@ -249,8 +249,8 @@ describe("Gryphon gateway", () => {
     const two = "100007:gggggggggggggggggggggggggggggggg";
     const test = fixture({ [one]: { id: "16", username: "chronos_bot" }, [two]: { id: "17", username: "saturn_bot" } });
     fs.mkdirSync(test.config.clientsDirectory, { recursive: true });
-    fs.writeFileSync(path.join(test.config.clientsDirectory, "chronos.token"), "service-secret-token-value-0001");
-    fs.writeFileSync(path.join(test.config.clientsDirectory, "saturn.token"), "service-secret-token-value-0001");
+    fs.writeFileSync(path.join(test.config.clientsDirectory, "chronos.token"), "service-secret-token-value-0001", { mode: 0o600 });
+    fs.writeFileSync(path.join(test.config.clientsDirectory, "saturn.token"), "service-secret-token-value-0001", { mode: 0o600 });
     const bot = await test.gateway.connectBot({ alias: "chronos", botToken: one });
     await test.gateway.connectBot({ alias: "saturn", botToken: two });
     expect(() => test.gateway.connectService("Bearer service-secret-token-value-0001", { botId: bot.bot.id, commandPrefix: "chronos", adapterUrl: "http://chronos.test/internal/gryphon/command" }))
@@ -262,7 +262,7 @@ describe("Gryphon gateway", () => {
     const token = "100008:hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh";
     const test = fixture({ [token]: { id: "18", username: "chronos_bot" } });
     fs.mkdirSync(test.config.clientsDirectory, { recursive: true });
-    fs.writeFileSync(path.join(test.config.clientsDirectory, "chronos.token"), "service-secret-token-value-0001");
+    fs.writeFileSync(path.join(test.config.clientsDirectory, "chronos.token"), "service-secret-token-value-0001", { mode: 0o600 });
     const bot = await test.gateway.connectBot({ alias: "chronos", botToken: token });
     const pairing = test.gateway.issueBotLink(bot.bot.id);
     test.gateway.acceptUpdate(bot.bot.webhookKey, bot.bot.webhookSecret, message(900000, 42, pairing.command));

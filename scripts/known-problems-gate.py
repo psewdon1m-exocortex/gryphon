@@ -41,6 +41,8 @@ NOT_APPLICABLE = {
 UNSIGNED = {"bootstrap.sh", "gryphon.pem", *(f"gryphon-linux-{runtime}.tar.gz" for runtime in ("linux-x64", "linux-arm64")),
             *(f"gryphon-linux-release-{runtime}.json" for runtime in ("linux-x64", "linux-arm64"))}
 SIGNATURES = {name + ".sig.json" for name in UNSIGNED if name.endswith(".json")}
+EVIDENCE_FILE = "part12-evidence.json"
+MAX_EVIDENCE_BYTES = 48 * 1024
 
 
 def sha(data):
@@ -87,7 +89,51 @@ def asset_hashes(directory, names):
     return result
 
 
-def report(args, ids, run, hashes, final=False):
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate property in Part 12 evidence JSON")
+    return result
+
+
+def evidence_text(value, max_length):
+    return isinstance(value, str) and len(value) <= max_length and bool(value.strip())
+
+
+def load_evidence(path, identity, ids):
+    with path.open("rb") as handle:
+        data = handle.read(MAX_EVIDENCE_BYTES + 1)
+    if len(data) > MAX_EVIDENCE_BYTES:
+        raise ValueError("Part 12 evidence exceeds 48 KiB")
+    value = json.loads(data, object_pairs_hook=unique_object)
+    if not isinstance(value, dict) or set(value) != set(identity) | {"profile", "checks"}:
+        raise ValueError("Invalid Part 12 evidence schema")
+    for key, expected in identity.items():
+        if type(value[key]) is not type(expected) or value[key] != expected:
+            raise ValueError(f"Part 12 evidence does not match candidate {key}")
+    if not evidence_text(value["profile"], 512) or not isinstance(value["checks"], list):
+        raise ValueError("Part 12 evidence requires a deployment profile and checks")
+    eligible = set(ids) - set(PRE) - set(FINAL) - set(NOT_APPLICABLE)
+    rows = {}
+    for entry in value["checks"]:
+        if not isinstance(entry, dict) or set(entry) != {"id", "status", "reason", "evidence"}:
+            raise ValueError("Invalid Part 12 evidence check")
+        row = entry["id"]
+        if not isinstance(row, str) or row not in eligible or row in rows:
+            raise ValueError("Unknown, reserved or duplicate Part 12 evidence ID")
+        if entry["status"] not in ("PASS", "FAIL", "N/A") or not evidence_text(entry["reason"], 1024):
+            raise ValueError(f"Part 12 evidence for {row} requires a verdict and reason")
+        references = entry["evidence"]
+        if not isinstance(references, list) or not 1 <= len(references) <= 8 or not all(
+            evidence_text(ref, 512) for ref in references
+        ):
+            raise ValueError(f"Part 12 evidence for {row} requires test or review references")
+        rows[row] = entry
+    return {"sha256": sha(data), "profile": value["profile"]}, rows
+
+
+def report(identity, ids, run, hashes, qualification=None, final=False):
+    evidence_header, evidence_rows = qualification or (None, {})
     checks = []
     for row in ids:
         if row in NOT_APPLICABLE:
@@ -96,20 +142,25 @@ def report(args, ids, run, hashes, final=False):
             status, evidence, reason = "PASS", [PRE[row], run], None
         elif row in FINAL:
             status, evidence, reason = ("PASS" if final else "PENDING_FINAL"), [FINAL[row], run], None
+        elif row in evidence_rows:
+            checks.append(evidence_rows[row])
+            continue
         else:
             status, evidence, reason = "UNKNOWN", [], "No candidate-specific Gryphon qualification evidence is available."
         checks.append(dict(id=row, status=status, evidence=evidence, reason=reason))
-    return {
-        "schema_version": 1, "service": "gryphon", "revision": args.revision, "release_tag": args.tag,
-        "catalog_repository": CATALOG_REPOSITORY, "catalog_revision": CATALOG_REVISION, "catalog_path": CATALOG_PATH,
-        "catalog_sha256": CATALOG_SHA256, "checks": checks, "asset_sha256": hashes,
-    }
+    result = dict(identity, catalog_repository=CATALOG_REPOSITORY, catalog_path=CATALOG_PATH,
+                  checks=checks, asset_sha256=hashes)
+    if evidence_header is not None:
+        result["external_evidence"] = evidence_header
+    return result
 
 
 def require_ready(value):
+    failed = [row["id"] for row in value["checks"] if row["status"] == "FAIL"]
     missing = [row["id"] for row in value["checks"] if row["status"] == "UNKNOWN"]
-    if missing:
-        raise ValueError("Gryphon qualification lacks candidate evidence: " + ", ".join(missing))
+    problems = [f"{status}: {', '.join(rows)}" for status, rows in (("FAIL", failed), ("UNKNOWN", missing)) if rows]
+    if problems:
+        raise ValueError("Gryphon qualification blocked by " + "; ".join(problems))
 
 
 def main():
@@ -121,6 +172,7 @@ def main():
     p.add_argument("--tag")
     p.add_argument("--pre-report", type=Path)
     p.add_argument("--report", type=Path)
+    p.add_argument("--evidence", type=Path, help=f"Optional candidate-bound evidence (default: {EVIDENCE_FILE} in --assets)")
     p.add_argument("--diagnostic", action="store_true")
     args = p.parse_args()
     ids = catalog_ids(args.docs)
@@ -135,18 +187,22 @@ def main():
     run_attempt = os.environ["GITHUB_RUN_ATTEMPT"]
     run = f"https://github.com/psewdon1m-exocortex/gryphon/actions/runs/{run_id}/attempts/{run_attempt}"
     hashes = asset_hashes(args.assets, UNSIGNED)
-    pre = report(args, ids, run, hashes)
+    identity = dict(schema_version=1, service="gryphon", revision=args.revision, release_tag=args.tag,
+                    catalog_revision=CATALOG_REVISION, catalog_sha256=CATALOG_SHA256, asset_sha256=hashes)
+    evidence_path = args.evidence or args.assets / EVIDENCE_FILE
+    evidence = load_evidence(evidence_path, identity, ids) if args.evidence or evidence_path.exists() else None
+    pre = report(identity, ids, run, hashes, evidence)
     if args.phase == "pre":
         args.report.write_text(json.dumps(pre, indent=2) + "\n", encoding="utf-8")
         if args.diagnostic:
-            gaps = sum(row["status"] == "UNKNOWN" for row in pre["checks"])
-            print(f"Candidate diagnostic completed. Unresolved qualification IDs: {gaps}.")
+            gaps = sum(row["status"] in ("FAIL", "UNKNOWN") for row in pre["checks"])
+            print(f"Candidate diagnostic completed. Blocking qualification IDs: {gaps}.")
             return
     elif json.loads(args.pre_report.read_bytes()) != pre:
         raise ValueError("Current candidate differs from the exact pre-signing report")
     require_ready(pre)
     if args.phase == "final":
-        final = report(args, ids, run, hashes | asset_hashes(args.assets, SIGNATURES), final=True)
+        final = report(identity, ids, run, hashes | asset_hashes(args.assets, SIGNATURES), evidence, final=True)
         args.report.write_text(json.dumps(final, indent=2) + "\n", encoding="utf-8")
 
 

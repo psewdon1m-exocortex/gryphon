@@ -6,6 +6,7 @@ import { CommandConflictError, GryphonRepository, ReplyKeyboardConflictError } f
 import { TelegramHttpTransport } from "./telegram.js";
 import { registeredOrigin } from "./kernel.js";
 import { nativeFetch } from "./http-transport.js";
+import { readSecretFile } from "./secret-file.js";
 import type {
   AdapterDispatcher,
   BotRecord,
@@ -54,7 +55,7 @@ function retryAt(attempts: number): Date {
 
 function readSecret(filename: string): string {
   try {
-    return fs.readFileSync(filename, "utf8").replace(/[\r\n]+$/, "");
+    return readSecretFile(filename).replace(/[\r\n]+$/, "");
   } catch (error) {
     throw new GryphonError("secret_unavailable", 503);
   }

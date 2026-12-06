@@ -75,7 +75,7 @@ describe("Gryphon HTTP boundaries", () => {
       const serviceToken = "chronos-service-token-value-0001";
       const botToken = "10001:abcdefghijklmnopqrstuvwxyzABCDE";
       fs.mkdirSync(config.clientsDirectory, { recursive: true });
-      fs.writeFileSync(path.join(config.clientsDirectory, "chronos.token"), serviceToken);
+      fs.writeFileSync(path.join(config.clientsDirectory, "chronos.token"), serviceToken, { mode: 0o600 });
       const connected = await fetch(`${adminOrigin}/v1/bots`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

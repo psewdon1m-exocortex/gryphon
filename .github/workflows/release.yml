@@ -34,24 +34,24 @@ jobs:
           version: "12.3.4"
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "24.14.0"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
-      - name: Require current main and derive exact candidate identity
+      - name: Derive exact candidate identity and verify a release tag targets main
         id: identity
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --no-tags origin refs/heads/main
-          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
           version="$(node -p 'require("./package.json").version')"
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           tag="gryphon-v$version"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             test "$GITHUB_REF" = "refs/tags/$tag"
+            git fetch --no-tags origin refs/heads/main
+            test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
           else
-            test "$GITHUB_REF" = "refs/heads/main"
+            [[ "$GITHUB_REF" == refs/heads/* ]]
           fi
           printf 'tag=%s\nversion=%s\n' "$tag" "$version" >> "$GITHUB_OUTPUT"
       - name: Assemble immutable runtime archives and manifest inputs
@@ -66,6 +66,7 @@ jobs:
           cp package.json "$root/package.json"
           cp packaging/linux/{install.sh,gryphon.service,gryphonctl,README.md} "$root/packaging/linux/"
           node_version="$(node -p 'process.version')"
+          source_epoch="$(git show -s --format=%ct HEAD)"
           base="https://nodejs.org/dist/$node_version"
           temp="$RUNNER_TEMP/gryphon-node-input"
           mkdir "$temp"
@@ -77,7 +78,8 @@ jobs:
             tar -xJOf "$temp/$node_archive" "node-$node_version-$runtime/bin/node" > "$root/runtime/node"
             chmod 0755 "$root/runtime/node"
             artifact="gryphon-linux-$runtime.tar.gz"
-            tar -C "$root" -czf "release/$artifact" .
+            LC_ALL=C tar --sort=name --mtime="@$source_epoch" --owner=0 --group=0 --numeric-owner \
+              -C "$root" -cf - . | gzip -n > "release/$artifact"
             checksum="$(sha256sum "release/$artifact" | cut -d' ' -f1)"
             printf '{\n  "schema": "exocortex.gryphon.release.v1",\n  "product": "gryphon-linux",\n  "version": "%s",\n  "runtime": "%s",\n  "artifact": "%s",\n  "sha256": "%s"\n}\n' "$VERSION" "$runtime" "$artifact" "$checksum" > "release/gryphon-linux-release-$runtime.json"
           done
@@ -110,11 +112,13 @@ jobs:
       - name: Require the candidate-specific Part 12 report before signing
         env:
           TAG: ${{ steps.identity.outputs.tag }}
+          PART12_EVIDENCE: ${{ github.event_name == 'push' && vars.GRYPHON_PART12_EVIDENCE || '' }}
         shell: bash
         run: |
           set -euo pipefail
           options=()
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then options+=(--diagnostic); fi
+          if [[ -n "$PART12_EVIDENCE" ]]; then printf '%s' "$PART12_EVIDENCE" > release/part12-evidence.json; fi
           python3 scripts/known-problems-gate.py pre --docs .central-policy --tag "$TAG" \
             --assets release --report release/known-problems-pre-signing.json "${options[@]}"
       - uses: actions/upload-artifact@v4

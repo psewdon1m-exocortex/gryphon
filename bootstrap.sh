@@ -65,4 +65,13 @@ fi
 updater host capabilities >/dev/null 2>&1 || fail 'Updater host-dependency protocol is unavailable; update Updater first'
 updater "$helper" install --bundle "$work"
 updater host seed-source "$helper" "https://github.com/$repository"
-printf '%s\n' "$helper is installed. Configure external integrations later in sudo updater tui."
+printf '%s\n' "$helper is installed."
+if [ "$helper" = gryphon ]; then
+  printf '%s\n' \
+    'Host configuration is in /etc/gryphon/gryphon.env.' \
+    'Set GRYPHON_PUBLIC_ORIGIN to the public HTTPS origin, or configure GRYPHON_KERNEL_URL and GRYPHON_KERNEL_TOKEN_FILE for Kernel discovery.' \
+    'Use sudo servitor tui to register and pair the Telegram adapter. The compatible command is sudo updater tui.' \
+    'Validate the running instance with sudo gryphon status.'
+else
+  printf '%s\n' 'Configure external integrations in sudo updater tui.'
+fi

@@ -24,8 +24,22 @@ Before a service-qualified release is finalized, evaluate every active ID in
 immutable central-documentation revision and catalog digest. Missing, stale,
 failed, unknown or unsupported `N/A` evidence blocks publication. The release
 workflow stops before signing whenever a Part 12 check lacks candidate-specific
-evidence. Run **Release Gryphon** manually on `main` to build and inspect the
-unsigned candidate and its qualification report without requesting a signing key.
+evidence. Run **Release Gryphon** manually on a branch to build and inspect the
+unsigned candidate and its qualification report. The tag must target current `main`.
+
+Use the exact candidate's unsigned asset hashes to record externally executed
+checks. Copy `schema_version`, `service`, `revision`, `release_tag`,
+`catalog_revision`, `catalog_sha256` and `asset_sha256` from the candidate report.
+Add the deployment `profile` and a `checks` array. Each entry contains `id`,
+`status` (`PASS`, `FAIL` or `N/A`), a `reason` and an `evidence` array with test
+or review references. Include only checks outside the gate's built-in decisions.
+Keep private logs and credentials out of the evidence. Validate the file locally
+using `scripts/known-problems-gate.py pre --diagnostic --evidence PATH` with the
+candidate's normal `--docs`, `--tag`, `--revision`, `--assets` and `--report` options.
+For the tagged workflow, a maintainer supplies the reviewed JSON through the
+repository variable `GRYPHON_PART12_EVIDENCE`. The gate validates the identity
+and complete hash map and records the evidence file's own SHA-256. Signing and
+publication recheck that identity against the same evidence and assets.
 
 Gryphon is the single Telegram transport gateway for Exocortex services. It owns adapter provider tokens, webhooks, update deduplication, Telegram identity bindings, service connections, callback buttons and outbound delivery. Chronos, Saturn and Mastermind expose authenticated internal command endpoints and do not talk to Telegram directly.
 
@@ -56,6 +70,12 @@ Use `sudo updater tui` on the host to install, check and update the shared Gryph
 Each service installer provisions one service credential under
 `/etc/gryphon/clients/<service>.token` and mounts the same file read-only into
 that service. In Chronos, Saturn or Mastermind Settings, **Link service function** lists paired adapters and stores only the selected adapter, the fixed service command prefix and the service command endpoint URL. The service connection receives the paired Telegram identity automatically. No second `/link` is needed. If a service binding is later revoked in Settings, **Link Telegram account** restores the paired identity for that service.
+
+On Linux, provision Gryphon-readable secret files under trusted, non-symlink
+paths. Use `0600` for secrets owned by the Gryphon service account, or
+`0640 root:gryphon-clients` for root-provisioned shared credentials. Gryphon
+rejects file and path permissions that would let an untrusted account replace or
+read a credential.
 
 Existing service bindings remain in place during upgrade. When all existing connections to an adapter use the same Telegram identity, Gryphon pairs that adapter automatically. If they disagree, the operator must pair it in the TUI before adding a new service connection. Deploy Gryphon and Updater before updating the service interfaces; older service clients may still request service-level link codes, which the new Gryphon rejects.
 
