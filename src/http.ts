@@ -3,6 +3,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import type { GryphonConfig } from "./config.js";
 import { GryphonError, GryphonGateway } from "./gateway.js";
+import { KernelDiscoveryError } from "./kernel.js";
 import { RepositoryCapacityError } from "./repository.js";
 
 async function jsonBody(request: IncomingMessage, maximumBytes: number): Promise<unknown> {
@@ -153,7 +154,10 @@ export function createAdminServer(gateway: GryphonGateway): http.Server {
         return;
       }
       send(response, 404, { error: "not_found" });
-    } catch (error) { fail(response, error); }
+    } catch (error) {
+      if (error instanceof KernelDiscoveryError) return send(response, 502, { error: error.code });
+      fail(response, error);
+    }
   });
 }
 

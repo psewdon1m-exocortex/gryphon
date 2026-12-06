@@ -4,7 +4,7 @@ import path from "node:path";
 import type { GryphonConfig } from "./config.js";
 import { CommandConflictError, GryphonRepository, ReplyKeyboardConflictError } from "./repository.js";
 import { TelegramHttpTransport } from "./telegram.js";
-import { registeredOrigin } from "./kernel.js";
+import { KernelDiscoveryError, registeredOrigin } from "./kernel.js";
 import { nativeFetch } from "./http-transport.js";
 import { readSecretFile } from "./secret-file.js";
 import type {
@@ -334,6 +334,7 @@ export class GryphonGateway {
       this.#repository.setBotState(current.id, "ready", new Date());
     } catch (error) {
       this.#repository.setBotState(current.id, "degraded", new Date());
+      if (error instanceof KernelDiscoveryError) console.warn("Gryphon bot discovery failed: %s", error.code);
       throw error;
     }
   }

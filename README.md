@@ -162,6 +162,13 @@ healthy existing host instance is reused. Gryphon keeps its own mode-`0600`
 `/etc/gryphon/gryphon.env`. Kernel discovery and Telegram bot linking can be
 configured later; the daemon stays healthy while they are pending.
 
+For a degraded bot, check `sudo journalctl -u gryphon.service -n 50` for the
+Kernel discovery code. `kernel_http_401`, `kernel_http_403`, `kernel_http_404`
+and `kernel_http_503` identify the upstream HTTP status. DNS, TLS, timeouts and
+invalid Register responses have separate codes. The local admin API returns
+the same code when bot registration fails. Neither surface includes the
+upstream response body or the Kernel credential.
+
 The CI workflow also accepts plain `v*` tags for verification-only evidence;
 only the exact `gryphon-v*` namespace reaches the protected release job.
 Legacy `gryphon-linux-v*` tags remain immutable historical records and no
