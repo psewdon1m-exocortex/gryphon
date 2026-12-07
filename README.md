@@ -158,9 +158,11 @@ key. Updater then verifies Gryphon's manifest before any archive download,
 provisions the host daemon. Saturn and other consumers supply their own client
 credentials when installed. No `scp`, manual release-key
 fingerprint or public key downloaded beside the helper manifest is used. A
-healthy existing host instance is reused. Gryphon keeps its own mode-`0600`
-`/etc/gryphon/gryphon.env`. Kernel discovery and Telegram bot linking can be
-configured later; the daemon stays healthy while they are pending.
+healthy existing host instance is reused. A new or restored
+`/etc/gryphon/gryphon.env` is `0640 root:gryphon-clients` and holds settings and
+credential file paths. Store secrets in protected credential files. Reinstalling
+Gryphon preserves the existing settings file and its permissions. Kernel discovery
+and bot linking can be configured after the daemon starts.
 
 For a degraded bot, check `sudo journalctl -u gryphon.service -n 50` for the
 Kernel discovery code. `kernel_http_401`, `kernel_http_403`, `kernel_http_404`
@@ -188,6 +190,22 @@ atomically swaps the app directory and verified systemd unit, restarts Gryphon,
 checks the client socket, and restores both previous versions if health does
 not recover. The unit preserves `/run/gryphon` across restarts so connected
 service containers retain the live client socket mount.
+
+## Standalone Docker Compose
+
+On the Linux Docker host, create the operator env from `.env.example` and
+prepare the `exocortex-services` network and runtime mounts in `compose.yaml`.
+Leave optional origins blank until the real addresses and credentials are ready.
+Start Gryphon from the checkout with Python 3 and Docker Compose v2:
+
+```sh
+python3 scripts/compose-up.py --env-file .env
+```
+
+The command validates the rendered origins and publishes only the configured
+loopback port. It checks existing listeners and Docker port ownership before
+running `up`, including when the same project already owns its port. The
+Dockerfile pins the same Node image digest for both build and runtime stages.
 
 ## Verify
 

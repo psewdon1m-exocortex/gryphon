@@ -47,6 +47,7 @@ jobs:
         run: |
           python3 scripts/test-release-download.py
           python3 scripts/test-known-problems-gate.py
+          python3 scripts/test-compose-preflight.py
           sh -n bootstrap.sh
           python3 scripts/known-problems-gate.py lint --docs .central-policy
 

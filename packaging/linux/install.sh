@@ -31,12 +31,21 @@ find /usr/local/lib/gryphon/app/dist -type f -exec chmod 0644 {} +
 install -o root -g root -m 0644 package.json /usr/local/lib/gryphon/app/package.json
 install -d -o root -g gryphon-clients -m 0750 /etc/gryphon
 install -d -o root -g gryphon-clients -m 0750 /etc/gryphon/clients
-if [ ! -f /etc/gryphon/gryphon.env ]; then
-  cat >/etc/gryphon/gryphon.env <<'EOF'
+env_file=/etc/gryphon/gryphon.env
+if [ ! -e "$env_file" ] && [ ! -L "$env_file" ]; then
+  env_stage=$(mktemp /etc/gryphon/.gryphon.env.XXXXXX)
+  trap 'rm -f -- "$env_stage"' EXIT
+  cat >"$env_stage" <<'EOF'
 # Public HTTPS origin used when registering Telegram webhooks.
 GRYPHON_PUBLIC_ORIGIN=
 EOF
-  chmod 0640 /etc/gryphon/gryphon.env
+  chown root:gryphon-clients "$env_stage"
+  chmod 0640 "$env_stage"
+  if ! ln -T -- "$env_stage" "$env_file"; then
+    [ -f "$env_file" ] || exit 1
+  fi
+  rm -f -- "$env_stage"
+  trap - EXIT
 fi
 if [ "${EXOCORTEX_PREPARED_HOST:-false}" = true ]; then
   install -o root -g root -m 0644 packaging/linux/gryphon.service /etc/exocortex/units/gryphon.service
