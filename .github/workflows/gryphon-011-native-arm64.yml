@@ -45,8 +45,10 @@ jobs:
           from pathlib import Path
           import platform
           import runpy
+          import sys
 
           root = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(Path("scripts").resolve()))
           verifier = runpy.run_path("scripts/verify-release-candidate.py")
           assert platform.machine() == "aarch64"
           version = "0.1.11"
