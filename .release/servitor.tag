@@ -1,1 +1,1 @@
-updater-v0.6.23
+servitor-v0.6.27
