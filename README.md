@@ -176,7 +176,7 @@ only the exact `gryphon-v*` namespace reaches the protected release job.
 Legacy `gryphon-linux-v*` tags remain immutable historical records and no
 longer trigger publication.
 
-Release candidate `0.1.10` pins the signed Servitor `0.6.19` transition
+Release candidate `0.1.10` pins the signed Servitor `0.6.22` transition
 installer and its exact-version bootstrap. The candidate runs the packaged AMD64
 CLI and daemon before signing. Publication stages a prerelease, anonymously
 verifies the eight payload files against the host's existing Gryphon trust pin,
