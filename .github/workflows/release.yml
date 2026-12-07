@@ -91,7 +91,9 @@ jobs:
           set -euo pipefail
           updater_version="$(cat .release/updater.version)"
           [[ "$updater_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$updater_version"
+          servitor_tag="$(cat .release/servitor.tag)"
+          [[ "$servitor_tag" == "servitor-v$updater_version" || "$servitor_tag" == "updater-v$updater_version" ]]
+          base="https://github.com/psewdon1m-exocortex/servitor/releases/download/$servitor_tag"
           temp="$RUNNER_TEMP/gryphon-servitor-input"
           mkdir "$temp"
           bundle="updater-$updater_version-install.tar.gz"
@@ -176,7 +178,9 @@ jobs:
           scratch="$(mktemp -d)"
           servitor_version="$(cat .release/updater.version)"
           bundle="updater-$servitor_version-install.tar.gz"
-          base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$servitor_version"
+          servitor_tag="$(cat .release/servitor.tag)"
+          [[ "$servitor_tag" == "servitor-v$servitor_version" || "$servitor_tag" == "updater-v$servitor_version" ]]
+          base="https://github.com/psewdon1m-exocortex/servitor/releases/download/$servitor_tag"
           python3 scripts/release_download.py "$base/$bundle" "$scratch/$bundle" 134217728 120
           printf '%s  %s\n' "$(cat .release/updater.sha256)" "$scratch/$bundle" | sha256sum -c -
           tar -xzf "$scratch/$bundle" -C "$scratch" updater/{updater-linux-amd64,release-trust/gryphon.pem}

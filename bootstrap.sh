@@ -5,7 +5,7 @@ umask 077
 helper='__HOST_HELPER__'
 version='__HOST_HELPER_VERSION__'
 public_key='__HOST_HELPER_PUBLIC_KEY_BASE64__'
-updater_version='__UPDATER_VERSION__'
+servitor_tag='__SERVITOR_TAG__'
 updater_bootstrap_sha='__UPDATER_BOOTSTRAP_SHA256__'
 repository="psewdon1m-exocortex/$helper"
 base="https://github.com/$repository/releases/download/$helper-v$version"
@@ -57,7 +57,7 @@ PY
 )
 printf '%s  %s\n' "$expected" "$work/$artifact" | sha256sum -c - >/dev/null || fail 'helper archive digest mismatch'
 if ! command -v updater >/dev/null 2>&1 || ! updater host capabilities >/dev/null 2>&1; then
-  updater_base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$updater_version"
+  updater_base="https://github.com/psewdon1m-exocortex/servitor/releases/download/$servitor_tag"
   download "$updater_base/bootstrap.sh" "$work/updater-bootstrap.sh" 1048576 120
   printf '%s  %s\n' "$updater_bootstrap_sha" "$work/updater-bootstrap.sh" | sha256sum -c - >/dev/null || fail 'pinned Updater bootstrap digest mismatch'
   sh "$work/updater-bootstrap.sh"
