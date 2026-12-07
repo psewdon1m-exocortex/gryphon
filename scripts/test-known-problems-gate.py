@@ -70,6 +70,22 @@ class QualificationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FAIL: BST-12; UNKNOWN: PERM-06"):
             gate.require_ready(pre)
 
+    def test_owner_bypass_only_accepts_approved_external_checks_for_exact_candidate(self):
+        self.ids = sorted(gate.OWNER_BYPASS_IDS)
+        self.input["checks"] = [
+            dict(self.record, id=row, status="BYPASS", reason="Owner waived this exact candidate check")
+            for row in self.ids
+        ]
+        report = gate.report(self.identity, self.ids, "test run", self.hashes, self.evidence())
+        self.assertEqual({row["status"] for row in report["checks"]}, {"BYPASS"})
+        gate.require_ready(report)
+        with self.assertRaisesRegex(ValueError, "revision"):
+            self.evidence(dict(self.input, revision="b" * 40))
+        self.ids.append("OPS-09")
+        self.input["checks"].append(dict(self.record, id="OPS-09", status="BYPASS"))
+        with self.assertRaisesRegex(ValueError, "OPS-09"):
+            self.evidence()
+
     def test_changed_evidence_bytes_change_pre_signing_report(self):
         original = gate.report(self.identity, self.ids, "test run", self.hashes, self.evidence())
         alternate = copy.deepcopy(self.input)

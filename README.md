@@ -33,6 +33,9 @@ checks. Copy `schema_version`, `service`, `revision`, `release_tag`,
 Add the deployment `profile` and a `checks` array. Each entry contains `id`,
 `status` (`PASS`, `FAIL` or `N/A`), a `reason` and an `evidence` array with test
 or review references. Include only checks outside the gate's built-in decisions.
+Use `BYPASS` for `HLT-02`, `NET-08` or `INT-10` when the release owner
+explicitly approves an exception for the exact candidate. Record the justification
+and a reference to the owner's decision in the same entry.
 Keep private logs and credentials out of the evidence. Validate the file locally
 using `scripts/known-problems-gate.py pre --diagnostic --evidence PATH` with the
 candidate's normal `--docs`, `--tag`, `--revision`, `--assets` and `--report` options.
@@ -176,7 +179,7 @@ only the exact `gryphon-v*` namespace reaches the protected release job.
 Legacy `gryphon-linux-v*` tags remain immutable historical records and no
 longer trigger publication.
 
-Release candidate `0.1.10` pins the signed Servitor `0.6.22` transition
+Release candidate `0.1.10` pins the signed Servitor `0.6.23` transition
 installer and its exact-version bootstrap. The candidate runs the packaged AMD64
 CLI and daemon before signing. Publication stages a prerelease, anonymously
 verifies the eight payload files against the host's existing Gryphon trust pin,

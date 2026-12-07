@@ -43,6 +43,7 @@ UNSIGNED = {"bootstrap.sh", "gryphon.pem", *(f"gryphon-linux-{runtime}.tar.gz" f
 SIGNATURES = {name + ".sig.json" for name in UNSIGNED if name.endswith(".json")}
 EVIDENCE_FILE = "part12-evidence.json"
 MAX_EVIDENCE_BYTES = 48 * 1024
+OWNER_BYPASS_IDS = {"HLT-02", "INT-10", "NET-08"}
 
 
 def sha(data):
@@ -121,7 +122,10 @@ def load_evidence(path, identity, ids):
         row = entry["id"]
         if not isinstance(row, str) or row not in eligible or row in rows:
             raise ValueError("Unknown, reserved or duplicate Part 12 evidence ID")
-        if entry["status"] not in ("PASS", "FAIL", "N/A") or not evidence_text(entry["reason"], 1024):
+        accepted_status = entry["status"] in ("PASS", "FAIL", "N/A") or (
+            entry["status"] == "BYPASS" and row in OWNER_BYPASS_IDS
+        )
+        if not accepted_status or not evidence_text(entry["reason"], 1024):
             raise ValueError(f"Part 12 evidence for {row} requires a verdict and reason")
         references = entry["evidence"]
         if not isinstance(references, list) or not 1 <= len(references) <= 8 or not all(
