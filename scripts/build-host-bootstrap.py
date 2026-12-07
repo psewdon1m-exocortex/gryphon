@@ -9,9 +9,9 @@ helper, version, public_key, output = sys.argv[1:]
 root = Path(__file__).resolve().parents[1]
 assert helper in ("neptune", "gryphon")
 assert re.fullmatch(r"\d+\.\d+\.\d+", version)
-updater_version = (root / ".release/updater.version").read_text().strip()
+updater_version = (root / ".release/servitor.version").read_text().strip()
 servitor_tag = (root / ".release/servitor.tag").read_text().strip()
-updater_sha = (root / ".release/updater-bootstrap.sha256").read_text().strip()
+updater_sha = (root / ".release/servitor-bootstrap.sha256").read_text().strip()
 assert re.fullmatch(r"\d+\.\d+\.\d+", updater_version)
 assert servitor_tag in (f"servitor-v{updater_version}", f"updater-v{updater_version}")
 assert re.fullmatch(r"[a-f0-9]{64}", updater_sha)

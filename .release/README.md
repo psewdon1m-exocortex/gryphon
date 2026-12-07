@@ -4,8 +4,9 @@ Exact dependency inputs and policy for release qualification in [gryphon](../REA
 
 ## Contents
 
-- [updater-bootstrap.sha256](./updater-bootstrap.sha256)
-- [updater.sha256](./updater.sha256)
-- [updater.version](./updater.version)
+- [servitor-bootstrap.sha256](./servitor-bootstrap.sha256)
+- [servitor.sha256](./servitor.sha256)
+- [servitor.tag](./servitor.tag)
+- [servitor.version](./servitor.version)
 
 [Project documentation](../docs/README.md)

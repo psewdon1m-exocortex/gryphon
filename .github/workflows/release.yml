@@ -89,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          updater_version="$(cat .release/updater.version)"
+          updater_version="$(cat .release/servitor.version)"
           [[ "$updater_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           servitor_tag="$(cat .release/servitor.tag)"
           [[ "$servitor_tag" == "servitor-v$updater_version" || "$servitor_tag" == "updater-v$updater_version" ]]
@@ -99,7 +99,7 @@ jobs:
           bundle="updater-$updater_version-install.tar.gz"
           python3 scripts/release_download.py "$base/$bundle" "$temp/$bundle" 134217728 120
           python3 scripts/release_download.py "$base/bootstrap.sh" "$temp/bootstrap.sh" 1048576 60
-          printf '%s  %s\n' "$(cat .release/updater.sha256)" "$temp/$bundle" "$(cat .release/updater-bootstrap.sha256)" "$temp/bootstrap.sh" | sha256sum -c -
+          printf '%s  %s\n' "$(cat .release/servitor.sha256)" "$temp/$bundle" "$(cat .release/servitor-bootstrap.sha256)" "$temp/bootstrap.sh" | sha256sum -c -
           tar -xOzf "$temp/$bundle" updater/release-trust/gryphon.pem > release/gryphon.pem
           tar -xOzf "$temp/$bundle" updater/updater-linux-amd64 > "$temp/updater"
           chmod 0755 "$temp/updater"
@@ -176,13 +176,13 @@ jobs:
         run: |
           set -euo pipefail
           scratch="$(mktemp -d)"
-          servitor_version="$(cat .release/updater.version)"
+          servitor_version="$(cat .release/servitor.version)"
           bundle="updater-$servitor_version-install.tar.gz"
           servitor_tag="$(cat .release/servitor.tag)"
           [[ "$servitor_tag" == "servitor-v$servitor_version" || "$servitor_tag" == "updater-v$servitor_version" ]]
           base="https://github.com/psewdon1m-exocortex/servitor/releases/download/$servitor_tag"
           python3 scripts/release_download.py "$base/$bundle" "$scratch/$bundle" 134217728 120
-          printf '%s  %s\n' "$(cat .release/updater.sha256)" "$scratch/$bundle" | sha256sum -c -
+          printf '%s  %s\n' "$(cat .release/servitor.sha256)" "$scratch/$bundle" | sha256sum -c -
           tar -xzf "$scratch/$bundle" -C "$scratch" updater/{updater-linux-amd64,release-trust/gryphon.pem}
           installer="$scratch/updater/updater-linux-amd64"
           test "$("$installer" version)" = "$servitor_version"
