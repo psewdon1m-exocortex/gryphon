@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Download and bind the exact candidate archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,7 +35,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = f3790730608809ef22dc1db127ece8c88090c4a3
+          source=f3790730608809ef22dc1db127ece8c88090c4a3
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git diff --name-only "$source" HEAD)" = .github/workflows/gryphon-011-native-arm64.yml
           mkdir "$RUNNER_TEMP/qualification"
           python3 - <<'PY'
           import json
