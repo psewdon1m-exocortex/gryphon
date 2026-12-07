@@ -70,21 +70,28 @@ class QualificationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FAIL: BST-12; UNKNOWN: PERM-06"):
             gate.require_ready(pre)
 
-    def test_owner_bypass_only_accepts_approved_external_checks_for_exact_candidate(self):
-        self.ids = sorted(gate.OWNER_BYPASS_IDS)
-        self.input["checks"] = [
-            dict(self.record, id=row, status="BYPASS", reason="Owner waived this exact candidate check")
-            for row in self.ids
-        ]
-        report = gate.report(self.identity, self.ids, "test run", self.hashes, self.evidence())
-        self.assertEqual({row["status"] for row in report["checks"]}, {"BYPASS"})
+    def test_deployment_checks_need_no_evidence_or_bypass(self):
+        self.ids = ["HLT-02", "INT-10", "NET-08", "DATA-10"]
+        report = gate.report(self.identity, self.ids, "test run", self.hashes)
+        self.assertEqual({row["status"] for row in report["checks"]}, {"N/A"})
         gate.require_ready(report)
-        with self.assertRaisesRegex(ValueError, "revision"):
-            self.evidence(dict(self.input, revision="b" * 40))
-        self.ids.append("OPS-09")
-        self.input["checks"].append(dict(self.record, id="OPS-09", status="BYPASS"))
-        with self.assertRaisesRegex(ValueError, "OPS-09"):
-            self.evidence()
+        for row in self.ids:
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, "reserved"):
+                self.evidence(dict(self.input, checks=[dict(self.record, id=row)]))
+        self.ids.append("BST-12")
+        with self.assertRaisesRegex(ValueError, "BST-12"):
+            self.evidence(dict(self.input, checks=[dict(self.record, status="BYPASS")]))
+
+    def test_tag_alignment_and_installer_trust_follow_release_stages(self):
+        self.ids = ["REL-03", "TRUST-06"]
+        diagnostic = gate.report(self.identity, self.ids, "test run", self.hashes, diagnostic=True)
+        self.assertEqual([row["status"] for row in diagnostic["checks"]], ["UNKNOWN", "PENDING_FINAL"])
+        pre = gate.report(self.identity, self.ids, "test run", self.hashes)
+        self.assertEqual([row["status"] for row in pre["checks"]], ["PASS", "PENDING_FINAL"])
+        final = gate.report(self.identity, self.ids, "test run", self.hashes, final=True)
+        self.assertEqual([row["status"] for row in final["checks"]], ["PASS", "PASS"])
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            self.evidence(dict(self.input, checks=[dict(self.record, id="TRUST-06")]))
 
     def test_changed_evidence_bytes_change_pre_signing_report(self):
         original = gate.report(self.identity, self.ids, "test run", self.hashes, self.evidence())

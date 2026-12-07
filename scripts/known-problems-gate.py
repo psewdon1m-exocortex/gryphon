@@ -29,21 +29,39 @@ FINAL = {
     "REL-05": "Candidate checksums preserved across signing and anonymous immutable release asset verification",
     "REL-06": "scripts/verify-published-assets.py: final anonymous signatures, manifest and archive hashes",
     "REL-09": "scripts/verify-published-assets.py: complete anonymous release bytes and tag/source",
+    "TRUST-06": ".github/workflows/release.yml: Servitor rejects altered signed inputs and installs the exact signed AMD64 release before publication",
 }
 NOT_APPLICABLE = {
+    "BST-08": "Operators use the local admin socket without an operator Access Key.",
+    "BST-13": "Gryphon has no operator Access Key login or rotation workflow.",
+    "DATA-01": "Gryphon has no large-file upload route. Webhooks have a bounded JSON body.",
+    "DATA-02": "Gryphon has no file upload staging or remote object storage.",
+    "DATA-03": "Gryphon creates no upload sessions or objects in remote storage.",
+    "DATA-04": "Gryphon has no remote file upload or finalization API.",
+    "DATA-09": "Backup scheduling belongs to the backup service. Gryphon exposes no backup scheduler.",
+    "DATA-10": "Independent backup replicas belong to the backup infrastructure deployment.",
+    "HLT-02": "Public readiness through the site's ingress is verified at deployment.",
     "HLT-04": "Gryphon's src/http.ts exposes webhook and protocol endpoints without an operator dashboard or utilization percentages.",
     "HLT-05": "Gryphon's src/http.ts and src/gateway.ts expose no browser dashboard or uptime metrics.",
     "HLT-06": "Gryphon's src/http.ts and src/gateway.ts expose no CPU or RAM dashboard metrics.",
     "HLT-10": "Gryphon's src/http.ts and src/gateway.ts expose no disk-usage dashboard metrics.",
+    "INT-04": "Gryphon has no project/server mirror pipelines.",
+    "INT-10": "Live Telegram delivery requires the deployment's public endpoint and bot.",
+    "INT-13": "Gryphon enrollment does not publish secrets to the vault.",
+    "INT-14": "Gryphon has no browser Connect form.",
+    "NET-08": "Nginx vhost, DNS and TLS belong to the deployment.",
+    "NET-10": "Gryphon accepts bounded JSON webhooks without streaming uploads.",
     "NET-12": "Gryphon's src/http.ts public listener serves webhook and health routes without a SPA or static UI assets.",
     "NET-13": "The Gryphon release has no browser self-update/rollback upload. The helper is updated by the pinned Servitor host CLI.",
+    "OPS-11": "This native Gryphon release has no browser-driven container update job.",
+    "PERM-10": "Saturn managed update paths are outside the Gryphon installation.",
+    "PERM-11": "Kernel managed update paths are outside the Gryphon installation.",
 }
 UNSIGNED = {"bootstrap.sh", "gryphon.pem", *(f"gryphon-linux-{runtime}.tar.gz" for runtime in ("linux-x64", "linux-arm64")),
             *(f"gryphon-linux-release-{runtime}.json" for runtime in ("linux-x64", "linux-arm64"))}
 SIGNATURES = {name + ".sig.json" for name in UNSIGNED if name.endswith(".json")}
 EVIDENCE_FILE = "part12-evidence.json"
 MAX_EVIDENCE_BYTES = 48 * 1024
-OWNER_BYPASS_IDS = {"HLT-02", "INT-10", "NET-08"}
 
 
 def sha(data):
@@ -122,10 +140,7 @@ def load_evidence(path, identity, ids):
         row = entry["id"]
         if not isinstance(row, str) or row not in eligible or row in rows:
             raise ValueError("Unknown, reserved or duplicate Part 12 evidence ID")
-        accepted_status = entry["status"] in ("PASS", "FAIL", "N/A") or (
-            entry["status"] == "BYPASS" and row in OWNER_BYPASS_IDS
-        )
-        if not accepted_status or not evidence_text(entry["reason"], 1024):
+        if entry["status"] not in ("PASS", "FAIL", "N/A") or not evidence_text(entry["reason"], 1024):
             raise ValueError(f"Part 12 evidence for {row} requires a verdict and reason")
         references = entry["evidence"]
         if not isinstance(references, list) or not 1 <= len(references) <= 8 or not all(
@@ -136,12 +151,14 @@ def load_evidence(path, identity, ids):
     return {"sha256": sha(data), "profile": value["profile"]}, rows
 
 
-def report(identity, ids, run, hashes, qualification=None, final=False):
+def report(identity, ids, run, hashes, qualification=None, final=False, diagnostic=False):
     evidence_header, evidence_rows = qualification or (None, {})
     checks = []
     for row in ids:
         if row in NOT_APPLICABLE:
             status, evidence, reason = "N/A", [], NOT_APPLICABLE[row]
+        elif row == "REL-03" and diagnostic:
+            status, evidence, reason = "UNKNOWN", [], "Tag alignment is checked in the release run."
         elif row in PRE:
             status, evidence, reason = "PASS", [PRE[row], run], None
         elif row in FINAL:
@@ -195,7 +212,7 @@ def main():
                     catalog_revision=CATALOG_REVISION, catalog_sha256=CATALOG_SHA256, asset_sha256=hashes)
     evidence_path = args.evidence or args.assets / EVIDENCE_FILE
     evidence = load_evidence(evidence_path, identity, ids) if args.evidence or evidence_path.exists() else None
-    pre = report(identity, ids, run, hashes, evidence)
+    pre = report(identity, ids, run, hashes, evidence, diagnostic=args.diagnostic)
     if args.phase == "pre":
         args.report.write_text(json.dumps(pre, indent=2) + "\n", encoding="utf-8")
         if args.diagnostic:

@@ -18,14 +18,14 @@ Every area requires `PASS` evidence or a reasoned `N/A`.
 
 ## Required pre-release known-problem gate
 
-Before a service-qualified release is finalized, evaluate every active ID in
-[Part 12](https://github.com/psewdon1m-exocortex/general/blob/main/PART_12_KNOWN_DEPLOYMENT_AND_OPERATIONS_PROBLEMS.md) against the exact candidate. Retain
-`known-problems-report.json` bound to the service revision, qualified tag,
-immutable central-documentation revision and catalog digest. Missing, stale,
-failed, unknown or unsupported `N/A` evidence blocks publication. The release
-workflow stops before signing whenever a Part 12 check lacks candidate-specific
-evidence. Run **Release Gryphon** manually on a branch to build and inspect the
-unsigned candidate and its qualification report. The tag must target current `main`.
+The release workflow qualifies the exact candidate against the applicable
+[Part 12](https://github.com/psewdon1m-exocortex/general/blob/main/PART_12_KNOWN_DEPLOYMENT_AND_OPERATIONS_PROBLEMS.md)
+checks. The final `known-problems-report.json` records the source revision, tag,
+catalog pin and released asset hashes. Missing, stale, failed, unknown or
+unsupported `N/A` evidence blocks the applicable stage. Run **Release Gryphon**
+manually on a branch to inspect the unsigned candidate. The release tag must
+target current `main`. After signing, the pinned Servitor verifies and installs
+the signed AMD64 bundle before publication.
 
 Use the exact candidate's unsigned asset hashes to record externally executed
 checks. Copy `schema_version`, `service`, `revision`, `release_tag`,
@@ -33,9 +33,11 @@ checks. Copy `schema_version`, `service`, `revision`, `release_tag`,
 Add the deployment `profile` and a `checks` array. Each entry contains `id`,
 `status` (`PASS`, `FAIL` or `N/A`), a `reason` and an `evidence` array with test
 or review references. Include only checks outside the gate's built-in decisions.
-Use `BYPASS` for `HLT-02`, `NET-08` or `INT-10` when the release owner
-explicitly approves an exception for the exact candidate. Record the justification
-and a reference to the owner's decision in the same entry.
+The deployment owns public ingress/readiness, the live Telegram bot and
+independent backup replication. The Gryphon release classifies `HLT-02`,
+`NET-08`, `INT-10` and `DATA-10` as `N/A` automatically. The same applies to
+catalog entries for features Gryphon does not ship, such as browser operator
+sessions and large file uploads.
 Keep private logs and credentials out of the evidence. Validate the file locally
 using `scripts/known-problems-gate.py pre --diagnostic --evidence PATH` with the
 candidate's normal `--docs`, `--tag`, `--revision`, `--assets` and `--report` options.

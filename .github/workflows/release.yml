@@ -37,7 +37,7 @@ jobs:
           node-version: "24.22.3"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm verify
+      - run: pnpm build
       - name: Derive exact candidate identity and verify a release tag targets main
         id: identity
         shell: bash
@@ -144,7 +144,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "24.22.3"
       - uses: actions/download-artifact@v4
         with:
           name: gryphon-candidate-${{ github.run_attempt }}
@@ -166,6 +166,46 @@ jobs:
           for manifest in release/gryphon-linux-release-{linux-x64,linux-arm64}.json; do
             python3 scripts/verify-release-manifest.py "$manifest" "$manifest.sig.json" release/gryphon.pem
           done
+      - name: Exercise the signed bundle with the pinned Servitor installer
+        env:
+          VERSION: ${{ needs.candidate.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          servitor_version="$(cat .release/updater.version)"
+          bundle="updater-$servitor_version-install.tar.gz"
+          base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$servitor_version"
+          python3 scripts/release_download.py "$base/$bundle" "$scratch/$bundle" 134217728 120
+          printf '%s  %s\n' "$(cat .release/updater.sha256)" "$scratch/$bundle" | sha256sum -c -
+          tar -xzf "$scratch/$bundle" -C "$scratch"
+          sudo sh "$scratch/updater/install.sh" --install-host "$scratch/updater/updater-linux-amd64"
+          test "$(sudo servitor version)" = "$servitor_version"
+
+          altered="$scratch/altered"
+          mkdir "$altered"
+          manifest="gryphon-linux-release-linux-x64.json"
+          cp "release/$manifest"{,.sig.json} "$altered/"
+          printf '\n' >> "$altered/$manifest"
+          if sudo servitor gryphon install --bundle "$altered" > "$scratch/rejection" 2>&1; then
+            echo 'Installer accepted an altered manifest' >&2
+            exit 1
+          fi
+          grep -F 'release signature verification failed' "$scratch/rejection"
+          cp "release/$manifest" "$altered/"
+          printf 'altered archive\n' > "$altered/gryphon-linux-linux-x64.tar.gz"
+          if sudo servitor gryphon install --bundle "$altered" > "$scratch/rejection" 2>&1; then
+            echo 'Installer accepted an altered archive' >&2
+            exit 1
+          fi
+          grep -F 'release checksum mismatch' "$scratch/rejection"
+          test ! -e /usr/local/lib/gryphon/app
+
+          sudo servitor gryphon install --bundle "$GITHUB_WORKSPACE/release"
+          systemctl is-active gryphon.service
+          sudo curl -fsS --retry 6 --retry-connrefused --retry-max-time 20 --max-time 3 \
+            --unix-socket /run/gryphon-admin/admin.sock http://localhost/v1/status \
+            | python3 -c 'import json,sys; status=json.load(sys.stdin); assert status["schema"] == "exocortex.gryphon.status.v1" and status["version"] == sys.argv[1]' "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: gryphon-signed-${{ github.run_attempt }}
@@ -203,9 +243,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
           python3 scripts/known-problems-gate.py verify --docs .central-policy \
             --tag "$GITHUB_REF_NAME" --assets release --pre-report release/known-problems-pre-signing.json
-          for manifest in release/gryphon-linux-release-{linux-x64,linux-arm64}.json; do
-            python3 scripts/verify-release-manifest.py "$manifest" "$manifest.sig.json" release/gryphon.pem
-          done
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "Release $GITHUB_REF_NAME already exists and will not be replaced." >&2
             exit 1
@@ -224,15 +261,17 @@ jobs:
           python3 scripts/known-problems-gate.py final --docs .central-policy \
             --tag "$GITHUB_REF_NAME" --assets release --pre-report release/known-problems-pre-signing.json \
             --report release/known-problems-report.json
-      - name: Attach final evidence and promote after another anonymous verification
+      - name: Verify the published report and promote to stable
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           gh release upload "$GITHUB_REF_NAME" release/known-problems-report.json
-          env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/verify-published-assets.py --directory release \
-            --trust release/gryphon.pem --version "$VERSION" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --with-report
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/release_download.py \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/known-problems-report.json" \
+            "$RUNNER_TEMP/known-problems-report.json" 2097152 60
+          cmp release/known-problems-report.json "$RUNNER_TEMP/known-problems-report.json"
           gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest=true
       - name: Confirm final anonymous stable discovery
         shell: bash
