@@ -1,5 +1,11 @@
 # Gryphon
 
+Shared Telegram transport and scoped bot bindings for Exocortex services.
+
+**Exocortex status** · Production core
+
+[Documentation](docs/README.md) · [Releases](https://github.com/psewdon1m-exocortex/gryphon/releases)
+
 > Documentation authority: the workspace-wide [Part 00](https://github.com/psewdon1m-exocortex/general/blob/main/PART_00_SYSTEM_UNIFICATION_SPECIFICATION.md)
 > and its applicable Parts are normative. This repository documents
 > Gryphon-specific details only; a conflict is corrected here and a material
@@ -50,7 +56,7 @@ timestamp to make rebuilds comparable byte for byte.
 
 Gryphon is the single Telegram transport gateway for Exocortex services. It owns adapter provider tokens, webhooks, update deduplication, Telegram identity bindings, service connections, callback buttons and outbound delivery. Chronos, Saturn and Mastermind expose authenticated internal command endpoints and do not talk to Telegram directly.
 
-One adapter is paired to one Telegram account with a single `/link CODE` issued in Updater TUI. Each service owner then selects a paired adapter in that service's Settings. Selecting it grants the paired account access to the service; several services may select the same adapter. A service owner can revoke that service's binding without disconnecting the adapter or changing access to other services.
+One adapter is paired to one Telegram account with a single `/link CODE` issued in Servitor TUI. Each service owner then selects a paired adapter in that service's Settings. Selecting it grants the paired account access to the service; several services may select the same adapter. A service owner can revoke that service's binding without disconnecting the adapter or changing access to other services.
 
 ## Run locally
 
@@ -72,7 +78,7 @@ docker network create exocortex-services
 
 The public listener accepts only Telegram webhooks. Services use an authenticated, service-scoped Unix socket for status, linking and notifications. Administrative operations use a different Unix socket (or Windows named pipe) and are intentionally not exposed over TCP.
 
-Use `sudo updater tui` on the host to install, check and update the shared Gryphon instance and to register an adapter. None of these host operations selects a consuming service. Updater uses its own scoped Kernel release-source connection, with the configured Gryphon fallback during a Kernel outage. Enter the adapter alias and Telegram provider token in the TUI. Updater sends the token only to Gryphon's root-only admin socket. Gryphon verifies the adapter with Telegram, registers the webhook and stores its protected token copy. The TUI displays a short-lived `/link CODE`; send it to the adapter from the Telegram account that should own it. The TUI adapter list shows when pairing is complete.
+Use `sudo servitor tui` on the host to install, check and update the shared Gryphon instance and to register an adapter. None of these host operations selects a consuming service. Servitor uses its own scoped Kernel release-source connection, with the configured Gryphon fallback during a Kernel outage. Enter the adapter alias and Telegram provider token in the TUI. Updater sends the token only to Gryphon's root-only admin socket. Gryphon verifies the adapter with Telegram, registers the webhook and stores its protected token copy. The TUI displays a short-lived `/link CODE`; send it to the adapter from the Telegram account that should own it. The TUI adapter list shows when pairing is complete.
 
 Each service installer provisions one service credential under
 `/etc/gryphon/clients/<service>.token` and mounts the same file read-only into
@@ -149,14 +155,14 @@ at `0.0.1`. A plain `v0.0.1`-style tag runs verification-only CI and cannot
 publish or mutate a release. The release workflow produces
 runtime-labelled archives plus `exocortex.gryphon.release.v1` manifests. For a
 first installation, use the signed release's `bootstrap.sh` on an empty host
-or `sudo updater tui` → Gryphon → Install Gryphon. Both paths install or reuse
-one host Updater and one Gryphon daemon; neither requires a registered service
+or `sudo servitor tui` → Gryphon → Install Gryphon. Both paths install or reuse
+one Servitor service and one Gryphon daemon; neither requires a registered service
 or Kernel connection for local process health. Releases from `0.1.7` declare
 `hostDependencyProtocol: 1` for this headless contract. Older archives are
 rejected by new host installers.
 Gryphon's private signing key remains only in GitHub Secrets; the protected
 release job signs the manifest and publishes the public counterpart. The
-exact-version Updater bootstrap verifies its own signed installer before
+exact-version Servitor bootstrap verifies its own signed installer before
 accepting Gryphon's pinned public key from inside that installer. It creates
 `/etc/exocortex/release-trust/gryphon.pem` and fails on an existing mismatching
 key. Updater then verifies Gryphon's manifest before any archive download,
@@ -188,7 +194,7 @@ verifies the eight payload files against the host's existing Gryphon trust pin,
 and attaches the final qualification report before enabling stable discovery.
 Archive checks inspect ARM64 metadata without claiming native ARM64 execution.
 
-Subsequent checks and updates are performed through `sudo updater tui` for the one shared host instance. Updater resolves
+Subsequent checks and updates are performed through `sudo servitor tui` for the one shared host instance. Updater resolves
 `repositories.gryphon.url` through Updater's own scoped Kernel connection, or
 the Gryphon URL saved in root TUI when that connection is unavailable. It verifies the release signature and checksum,
 atomically swaps the app directory and verified systemd unit, restarts Gryphon,
