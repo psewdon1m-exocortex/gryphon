@@ -132,6 +132,7 @@ jobs:
     if: github.event_name == 'push'
     needs: candidate
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -178,30 +179,36 @@ jobs:
           base="https://github.com/psewdon1m-exocortex/servitor/releases/download/updater-v$servitor_version"
           python3 scripts/release_download.py "$base/$bundle" "$scratch/$bundle" 134217728 120
           printf '%s  %s\n' "$(cat .release/updater.sha256)" "$scratch/$bundle" | sha256sum -c -
-          tar -xzf "$scratch/$bundle" -C "$scratch"
-          sudo sh "$scratch/updater/install.sh" --install-host "$scratch/updater/updater-linux-amd64"
-          test "$(sudo servitor version)" = "$servitor_version"
+          tar -xzf "$scratch/$bundle" -C "$scratch" updater/{updater-linux-amd64,release-trust/gryphon.pem}
+          installer="$scratch/updater/updater-linux-amd64"
+          test "$("$installer" version)" = "$servitor_version"
+          sudo install -d -m 0755 /run/exocortex
+          sudo install -D -m 0644 "$scratch/updater/release-trust/gryphon.pem" /etc/exocortex/release-trust/gryphon.pem
 
           altered="$scratch/altered"
           mkdir "$altered"
           manifest="gryphon-linux-release-linux-x64.json"
+          reject() {
+            local expected="$1"
+            if sudo "$installer" gryphon install --bundle "$altered" > "$scratch/rejection" 2>&1; then
+              echo 'Installer accepted an altered bundle' >&2
+              return 1
+            fi
+            cat "$scratch/rejection"
+            grep -qF "$expected" "$scratch/rejection"
+          }
           cp "release/$manifest"{,.sig.json} "$altered/"
           printf '\n' >> "$altered/$manifest"
-          if sudo servitor gryphon install --bundle "$altered" > "$scratch/rejection" 2>&1; then
-            echo 'Installer accepted an altered manifest' >&2
-            exit 1
-          fi
-          grep -F 'release signature verification failed' "$scratch/rejection"
+          reject 'release signature verification failed'
           cp "release/$manifest" "$altered/"
           printf 'altered archive\n' > "$altered/gryphon-linux-linux-x64.tar.gz"
-          if sudo servitor gryphon install --bundle "$altered" > "$scratch/rejection" 2>&1; then
-            echo 'Installer accepted an altered archive' >&2
-            exit 1
-          fi
-          grep -F 'release checksum mismatch' "$scratch/rejection"
+          reject 'release checksum mismatch'
           test ! -e /usr/local/lib/gryphon/app
 
-          sudo servitor gryphon install --bundle "$GITHUB_WORKSPACE/release"
+          if ! sudo "$installer" gryphon install --bundle "$GITHUB_WORKSPACE/release"; then
+            sudo journalctl -u gryphon.service --no-pager -n 30
+            exit 1
+          fi
           systemctl is-active gryphon.service
           sudo curl -fsS --retry 6 --retry-connrefused --retry-max-time 20 --max-time 3 \
             --unix-socket /run/gryphon-admin/admin.sock http://localhost/v1/status \
