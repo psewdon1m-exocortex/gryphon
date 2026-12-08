@@ -16,7 +16,7 @@ Shared Telegram transport and scoped bot bindings for Exocortex services.
 After native checks and before every push, complete the checks required by
 [Part 06 — Unified acceptance checklist](https://github.com/psewdon1m-exocortex/general/blob/main/PART_06_UNIFIED_ACCEPTANCE_CHECKLIST.md) and run the versioned policy in
 `.github/pre-push-gate.json` through `scripts/pre-push-gate.py`. CI repeats the
-gate on `main`. Security is always reviewed; backup/restore, updater, embedded
+gate on `main`. Security is always reviewed; backup/restore, service updates, embedded
 Documentation and affected technical docs are reviewed when relevant. Apply
 SEO/GEO checks to intentionally public/indexable surfaces and concealment,
 crawler and probe-resistance checks to private or authenticated surfaces.
@@ -78,7 +78,7 @@ docker network create exocortex-services
 
 The public listener accepts only Telegram webhooks. Services use an authenticated, service-scoped Unix socket for status, linking and notifications. Administrative operations use a different Unix socket (or Windows named pipe) and are intentionally not exposed over TCP.
 
-Use `sudo servitor tui` on the host to install, check and update the shared Gryphon instance and to register an adapter. None of these host operations selects a consuming service. Servitor uses its own scoped Kernel release-source connection, with the configured Gryphon fallback during a Kernel outage. Enter the adapter alias and Telegram provider token in the TUI. Updater sends the token only to Gryphon's root-only admin socket. Gryphon verifies the adapter with Telegram, registers the webhook and stores its protected token copy. The TUI displays a short-lived `/link CODE`; send it to the adapter from the Telegram account that should own it. The TUI adapter list shows when pairing is complete.
+Use `sudo servitor tui` on the host to install, check and update the shared Gryphon instance and to register an adapter. None of these host operations selects a consuming service. Servitor uses its own scoped Kernel release-source connection, with the configured Gryphon fallback during a Kernel outage. Enter the adapter alias and Telegram provider token in the TUI. Servitor sends the token only to Gryphon's root-only admin socket. Gryphon verifies the adapter with Telegram, registers the webhook and stores its protected token copy. The TUI displays a short-lived `/link CODE`; send it to the adapter from the Telegram account that should own it. The TUI adapter list shows when pairing is complete.
 
 Each service installer provisions one service credential under
 `/etc/gryphon/clients/<service>.token` and mounts the same file read-only into
@@ -90,7 +90,7 @@ paths. Use `0600` for secrets owned by the Gryphon service account, or
 rejects file and path permissions that would let an untrusted account replace or
 read a credential.
 
-Existing service bindings remain in place during upgrade. When all existing connections to an adapter use the same Telegram identity, Gryphon pairs that adapter automatically. If they disagree, the operator must pair it in the TUI before adding a new service connection. Deploy Gryphon and Updater before updating the service interfaces; older service clients may still request service-level link codes, which the new Gryphon rejects.
+Existing service bindings remain in place during upgrade. When all existing connections to an adapter use the same Telegram identity, Gryphon pairs that adapter automatically. If they disagree, the operator must pair it in the TUI before adding a new service connection. Verify Gryphon and Servitor before updating the service interfaces; older service clients may still request service-level link codes, which the new Gryphon rejects.
 
 Services publish their user-facing commands through the authenticated client
 socket:
@@ -142,7 +142,7 @@ states survive Gryphon restarts because they are stored in SQLite.
   an embedded Nginx. Telegram webhook traffic is ordinary HTTPS, so coturn is
   not used.
 - `/run/gryphon/client.sock`: authenticated, service-scoped status, linking and notifications.
-- `/run/gryphon-admin/admin.sock`: local operator CLI and typed Updater operations; service containers
+- `/run/gryphon-admin/admin.sock`: local operator CLI and typed Servitor operations; service containers
   never mount this socket.
 - service adapters: allow only Gryphon and require their per-service bearer token.
 
@@ -165,8 +165,8 @@ release job signs the manifest and publishes the public counterpart. The
 exact-version Servitor bootstrap verifies its own signed installer before
 accepting Gryphon's pinned public key from inside that installer. It creates
 `/etc/exocortex/release-trust/gryphon.pem` and fails on an existing mismatching
-key. Updater then verifies Gryphon's manifest before any archive download,
-provisions the host daemon. Saturn and other consumers supply their own client
+key. Servitor then verifies Gryphon's manifest before downloading the archive
+and provisions the host daemon. Saturn and other consumers supply their own client
 credentials when installed. No `scp`, manual release-key
 fingerprint or public key downloaded beside the helper manifest is used. A
 healthy existing host instance is reused. A new or restored
@@ -187,15 +187,16 @@ only the exact `gryphon-v*` namespace reaches the protected release job.
 Legacy `gryphon-linux-v*` tags remain immutable historical records and no
 longer trigger publication.
 
-Release candidate `0.1.10` pins the signed Servitor `0.6.23` transition
-installer and its exact-version bootstrap. The candidate runs the packaged AMD64
-CLI and daemon before signing. Publication stages a prerelease, anonymously
-verifies the eight payload files against the host's existing Gryphon trust pin,
-and attaches the final qualification report before enabling stable discovery.
-Archive checks inspect ARM64 metadata without claiming native ARM64 execution.
+Release builds verify the exact signed Servitor compatibility installer and
+bootstrap selected in [.release](.release/README.md). The candidate runs the packaged
+AMD64 CLI and daemon before signing. Publication stages a prerelease,
+verifies its assets against the host's existing Gryphon trust pin and attaches
+the final qualification report before enabling stable discovery. ARM64
+metadata verification and native ARM64 execution are distinct release checks.
 
-Subsequent checks and updates are performed through `sudo servitor tui` for the one shared host instance. Updater resolves
-`repositories.gryphon.url` through Updater's own scoped Kernel connection, or
+Use `sudo servitor tui` for release checks and updates of the shared host
+instance. Servitor resolves
+`repositories.gryphon.url` through its scoped Kernel connection, or
 the Gryphon URL saved in root TUI when that connection is unavailable. It verifies the release signature and checksum,
 atomically swaps the app directory and verified systemd unit, restarts Gryphon,
 checks the client socket, and restores both previous versions if health does
