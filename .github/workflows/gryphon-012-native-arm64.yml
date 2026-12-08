@@ -1,0 +1,74 @@
+name: Qualify the Gryphon 0.1.12 ARM64 artifact
+
+on:
+  push:
+    branches: [codex/gryphon-012-native-arm64]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  exact-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download and bind the exact candidate archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test "$RUNNER_ARCH" = ARM64
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16123460656" > "$RUNNER_TEMP/candidate-metadata.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16123460656/zip" > "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' 9d7642637c41187fa97690a72ebde8c1ba2c32367c6e640ed88b99255ef92b1b "$RUNNER_TEMP/candidate.zip" | sha256sum --check --strict
+          jq -e '[.id, .workflow_run.id, .workflow_run.head_sha] == [16123460656, 47959081117, "8193c4c298bba168d0d5677f1f94407effb8e270"]' "$RUNNER_TEMP/candidate-metadata.json"
+          mkdir "$RUNNER_TEMP/exact-candidate"
+          unzip -q "$RUNNER_TEMP/candidate.zip" -d "$RUNNER_TEMP/exact-candidate"
+      - name: Execute the packaged ARM64 CLI and daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=8193c4c298bba168d0d5677f1f94407effb8e270
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git diff --name-only "$source" HEAD)" = .github/workflows/gryphon-012-native-arm64.yml
+          mkdir "$RUNNER_TEMP/qualification"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import runpy
+          import sys
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          sys.path.insert(0, str(Path("scripts").resolve()))
+          verifier = runpy.run_path("scripts/verify-release-candidate.py")
+          assert platform.machine() == "aarch64"
+          version = "0.1.12"
+          artifact = root / "exact-candidate"
+          verifier["check_bundle"](artifact, version, "linux-x64")
+          arm = verifier["check_bundle"](artifact, version, "linux-arm64")
+          sha256 = verifier["digest"](arm)
+          assert sha256 == "ea8facec7b1c2b860ce966385c1f46d8c78a35f30b85deb51657ce5daedeecb2"
+          verifier["check_linux_runtime"](arm, version)
+          result = dict(candidate="8193c4c298bba168d0d5677f1f94407effb8e270",
+                        artifact_id=16123460656, sha256=sha256, version=version,
+                        architecture=platform.machine(), execution="native-hosted",
+                        cli_status="PASS", http_health="PASS", unix_health="PASS",
+                        graceful_shutdown="PASS")
+          (root / "qualification" / "arm64.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gryphon-0.1.12-exact-native-arm64
+          path: ${{ runner.temp }}/qualification/arm64.json
+          if-no-files-found: error
+          retention-days: 30
