@@ -1,7 +1,9 @@
 """Check anonymous candidate bytes and trusted archives before promotion."""
 import argparse
+from functools import partial
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import struct
 import subprocess
@@ -64,15 +66,33 @@ def api(repo, route):
         return json.loads(p.read_bytes())
 
 
-def verify_metadata(repo, version, revision, directory, stable, with_report=False):
+def github_metadata(repo, route, *, token):
+    # The Actions token is scoped to metadata. Public payload requests use curl
+    # without authentication even when this API path is selected.
+    endpoint = 'repos/' + repo + route
+    try:
+        response = subprocess.run(
+            ['gh', 'api', '--hostname', 'github.com', endpoint],
+            check=True, stdout=subprocess.PIPE, timeout=15,
+            env={**os.environ, 'GH_TOKEN': token},
+        ).stdout
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise ValueError('GitHub release metadata request failed') from error
+    if len(response) > 2 * 1024**2:
+        raise ValueError('GitHub release metadata exceeds its size limit')
+    return json.loads(response)
+
+
+def verify_metadata(repo, version, revision, directory, stable, with_report=False, metadata_api=None):
+    fetch = metadata_api or api
     tag = 'gryphon-v' + version
-    release = api(repo, '/releases/tags/' + tag)
+    release = fetch(repo, '/releases/tags/' + tag)
     if release['draft'] or release['prerelease'] == stable or release['tag_name'] != tag:
         raise ValueError('Release visibility/state mismatch')
-    ref = api(repo, '/git/ref/tags/' + tag)['object']
+    ref = fetch(repo, '/git/ref/tags/' + tag)['object']
     for _ in range(4):
         if ref['type'] != 'tag': break
-        ref = api(repo, '/git/tags/' + ref['sha'])['object']
+        ref = fetch(repo, '/git/tags/' + ref['sha'])['object']
     if ref['type'] != 'commit' or ref['sha'] != revision: raise ValueError('Tag/source mismatch')
     assets = {a['name']: a for a in release['assets']}
     if len(assets) != len(release['assets']) or set(assets) != asset_names(with_report):
@@ -86,13 +106,14 @@ def verify_metadata(repo, version, revision, directory, stable, with_report=Fals
     return release
 
 
-def verify_stable_metadata(repo, version, revision, directory, attempts=12, delay=5, with_report=False):
+def verify_stable_metadata(repo, version, revision, directory, attempts=12, delay=5, with_report=False, metadata_api=None):
     # Public API replicas may briefly retain the pre-promotion release state.
     # Retry observations only; never rebuild, replace assets or accept stale state.
+    fetch = metadata_api or api
     for attempt in range(attempts):
         try:
-            release = verify_metadata(repo, version, revision, directory, True, with_report)
-            if api(repo, '/releases/latest')['id'] != release['id']:
+            release = verify_metadata(repo, version, revision, directory, True, with_report, fetch)
+            if fetch(repo, '/releases/latest')['id'] != release['id']:
                 raise ValueError('Latest mismatch')
             return release
         except ValueError:
@@ -107,12 +128,22 @@ def main():
     for name in ('version', 'revision', 'repository'): p.add_argument('--' + name, required=True)
     p.add_argument('--stable-metadata-only', action='store_true')
     p.add_argument('--with-report', action='store_true')
+    p.add_argument('--authenticated-metadata', action='store_true')
     a = p.parse_args()
     if a.repository != 'psewdon1m-exocortex/gryphon': raise ValueError('Unexpected repository')
+    metadata_api = api
+    if a.authenticated_metadata:
+        token = os.environ.pop('GH_TOKEN', '')
+        os.environ.pop('GITHUB_TOKEN', None)
+        if not token:
+            p.error('--authenticated-metadata requires GH_TOKEN')
+        metadata_api = partial(github_metadata, token=token)
     if a.stable_metadata_only:
-        release = verify_stable_metadata(a.repository, a.version, a.revision, a.directory, with_report=a.with_report)
+        release = verify_stable_metadata(
+            a.repository, a.version, a.revision, a.directory, with_report=a.with_report, metadata_api=metadata_api,
+        )
     else:
-        release = verify_metadata(a.repository, a.version, a.revision, a.directory, False, a.with_report)
+        release = verify_metadata(a.repository, a.version, a.revision, a.directory, False, a.with_report, metadata_api)
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp)
             for item in release['assets']:
@@ -135,7 +166,8 @@ def main():
                 validate_archive(dest / artifact, a.version, runtime)
     print(json.dumps(dict(status='PASS_STABLE_LATEST_METADATA' if a.stable_metadata_only else
           'PASS_ANONYMOUS_SIGNED_ASSETS_TRUST_ARCHIVES_AND_SOURCE', version=a.version,
-          revision=a.revision, assets=len(asset_names(a.with_report)), anonymous=True, nativeARM64Execution=False)))
+          revision=a.revision, assets=len(asset_names(a.with_report)), anonymous=not a.authenticated_metadata,
+          anonymous_assets=not a.stable_metadata_only, nativeARM64Execution=False)))
 
 
 if __name__ == '__main__': main()

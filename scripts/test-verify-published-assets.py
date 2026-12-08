@@ -7,7 +7,7 @@ import struct
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('published', Path(__file__).with_name('verify-published-assets.py'))
 module = importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
@@ -44,6 +44,20 @@ class ArchiveBoundaries(unittest.TestCase):
 
 
 class StablePublication(unittest.TestCase):
+    def test_authenticated_metadata_is_a_bounded_github_api_call(self):
+        with patch.object(module.subprocess, 'run', return_value=Mock(stdout=b'{"id":7}')) as gh:
+            self.assertEqual(module.github_metadata('owner/repo', '/releases/latest', token='fixture'), {'id': 7})
+        self.assertEqual(gh.call_args.args[0], ['gh', 'api', '--hostname', 'github.com', 'repos/owner/repo/releases/latest'])
+        self.assertEqual(gh.call_args.kwargs['timeout'], 15)
+        self.assertEqual(gh.call_args.kwargs['env']['GH_TOKEN'], 'fixture')
+
+    def test_metadata_reader_preserves_the_latest_id_check(self):
+        with patch.object(module, 'verify_metadata', return_value={'id': 7}) as metadata:
+            fetch = Mock(return_value={'id': 7})
+            self.assertEqual(module.verify_stable_metadata('repo', 'v', 'sha', Path('.'), metadata_api=fetch), {'id': 7})
+            fetch.assert_called_once_with('repo', '/releases/latest')
+            self.assertIs(metadata.call_args.args[-1], fetch)
+
     def test_stale_public_state_must_converge(self):
         with patch.object(module, 'verify_metadata', side_effect=[ValueError('old state'), {'id': 7}]), \
              patch.object(module, 'api', return_value={'id': 7}), patch.object(module.time, 'sleep') as sleep:

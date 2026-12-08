@@ -263,11 +263,12 @@ jobs:
             release/gryphon.pem release/bootstrap.sh \
             --verify-tag --prerelease --latest=false --title "$GITHUB_REF_NAME" --generate-notes
       - name: Verify anonymous signed bytes, then produce final Part 12 evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          unset GH_TOKEN GITHUB_TOKEN
-          python3 scripts/verify-published-assets.py --directory release --trust release/gryphon.pem \
+          python3 scripts/verify-published-assets.py --authenticated-metadata --directory release --trust release/gryphon.pem \
             --version "$VERSION" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
           python3 scripts/known-problems-gate.py final --docs .central-policy \
             --tag "$GITHUB_REF_NAME" --assets release --pre-report release/known-problems-pre-signing.json \
@@ -284,11 +285,12 @@ jobs:
             "$RUNNER_TEMP/known-problems-report.json" 2097152 60
           cmp release/known-problems-report.json "$RUNNER_TEMP/known-problems-report.json"
           gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest=true
-      - name: Confirm final anonymous stable discovery
+      - name: Confirm final stable discovery
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          unset GH_TOKEN GITHUB_TOKEN
-          python3 scripts/verify-published-assets.py --directory release --trust release/gryphon.pem \
+          python3 scripts/verify-published-assets.py --authenticated-metadata --directory release --trust release/gryphon.pem \
             --version "$VERSION" --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --stable-metadata-only --with-report
       - uses: actions/upload-artifact@v4
         if: always()
