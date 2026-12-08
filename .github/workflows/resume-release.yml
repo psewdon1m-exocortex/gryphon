@@ -1,0 +1,132 @@
+name: Resume Gryphon release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Completed release workflow run ID
+        required: true
+        type: string
+      source_attempt:
+        description: Signing attempt number
+        required: true
+        default: '1'
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: gryphon-release-resume-${{ inputs.source_run }}
+  cancel-in-progress: false
+
+jobs:
+  resume-publisher:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SOURCE_RUN: ${{ inputs.source_run }}
+      SOURCE_ATTEMPT: ${{ inputs.source_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: psewdon1m-exocortex/general
+          ref: 65b2f5461a4499243024f4125fb7d4db3df89ad6
+          path: .central-policy
+          persist-credentials: false
+      - name: Bind recovery to the verified signing run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ && "$SOURCE_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          base="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
+          attempt=$(gh api "$base/attempts/$SOURCE_ATTEMPT")
+          jq -e '
+            .path == ".github/workflows/release.yml" and .event == "push"
+            and .status == "completed" and .conclusion == "failure"
+          ' <<<"$attempt" >/dev/null
+          sha=$(jq -er '.head_sha | select(test("^[a-f0-9]{40}$"))' <<<"$attempt")
+          tag=$(jq -er '.head_branch | select(test("^gryphon-v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<<"$attempt")
+          git merge-base --is-ancestor "$sha" HEAD
+          test "$(git rev-parse "$tag^{commit}")" = "$sha"
+          jobs=$(gh api "$base/attempts/$SOURCE_ATTEMPT/jobs?per_page=100")
+          jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name] as $successful
+            | ($successful | index("candidate")) != null and ($successful | index("sign")) != null
+              and ([.jobs[] | select(.name == "publish" and .conclusion == "failure")] | length == 1)
+          ' <<<"$jobs" >/dev/null
+          gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true' | grep -Fx true
+          artifact=$(gh api "$base/artifacts?per_page=100" |
+            jq -cer --arg name "gryphon-signed-$SOURCE_ATTEMPT" '
+              [.artifacts[] | select(.name == $name and .expired == false
+                and .size_in_bytes > 0 and .size_in_bytes < 134217728
+                and (.digest | test("^sha256:[a-f0-9]{64}$")))]
+              | select(length == 1) | .[0]
+            ')
+          id=$(jq -r '.id' <<<"$artifact")
+          digest=$(jq -r '.digest | ltrimstr("sha256:")' <<<"$artifact")
+          zip="$RUNNER_TEMP/gryphon-signed.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$zip"
+          printf '%s  %s\n' "$digest" "$zip" | sha256sum --check
+          mkdir "$RUNNER_TEMP/gryphon-signed"
+          unzip -q "$zip" -d "$RUNNER_TEMP/gryphon-signed" \
+            bootstrap.sh gryphon.pem gryphon-linux-linux-{x64,arm64}.tar.gz \
+            gryphon-linux-release-linux-{x64,arm64}.json{,.sig.json} \
+            known-problems-pre-signing.json part12-evidence.json
+          git worktree add --detach "$RUNNER_TEMP/gryphon-release-source" "$sha"
+          {
+            printf 'SOURCE_SHA=%s\nRELEASE_TAG=%s\nRELEASE_VERSION=%s\n' "$sha" "$tag" "${tag#gryphon-v}"
+            printf 'SOURCE_PATH=%s\nRELEASE_FILES=%s\n' "$RUNNER_TEMP/gryphon-release-source" "$RUNNER_TEMP/gryphon-signed"
+          } >> "$GITHUB_ENV"
+      - name: Verify the public assets and finish the original qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          env GITHUB_RUN_ID="$SOURCE_RUN" GITHUB_RUN_ATTEMPT="$SOURCE_ATTEMPT" \
+            python3 "$SOURCE_PATH/scripts/known-problems-gate.py" final --docs .central-policy \
+              --revision "$SOURCE_SHA" --tag "$RELEASE_TAG" --assets "$RELEASE_FILES" \
+              --pre-report "$RELEASE_FILES/known-problems-pre-signing.json" \
+              --report "$RELEASE_FILES/known-problems-report.json"
+          inventory=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
+          args=()
+          if jq -e '.assets | any(.name == "known-problems-report.json")' <<<"$inventory" >/dev/null; then
+            args+=(--with-report)
+          fi
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 "$SOURCE_PATH/scripts/verify-published-assets.py" \
+            --directory "$RELEASE_FILES" --trust "$RELEASE_FILES/gryphon.pem" \
+            --version "$RELEASE_VERSION" --revision "$SOURCE_SHA" --repository "$GITHUB_REPOSITORY" "${args[@]}"
+          if (( ${#args[@]} == 0 )); then
+            gh release upload "$RELEASE_TAG" "$RELEASE_FILES/known-problems-report.json"
+          fi
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 "$SOURCE_PATH/scripts/release_download.py" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/known-problems-report.json" \
+            "$RUNNER_TEMP/published-known-problems.json" 2097152 60
+          cmp "$RELEASE_FILES/known-problems-report.json" "$RUNNER_TEMP/published-known-problems.json"
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          python3 -c 'import sys; version=lambda tag: tuple(map(int,tag.removeprefix("gryphon-v").split("."))); assert version(sys.argv[1]) < version(sys.argv[2]), "A same or newer stable release already exists"' "$latest" "$RELEASE_TAG"
+          gh release edit "$RELEASE_TAG" --prerelease=false --latest=true
+      - name: Confirm anonymous stable discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN
+          python3 "$SOURCE_PATH/scripts/verify-published-assets.py" \
+            --directory "$RELEASE_FILES" --trust "$RELEASE_FILES/gryphon.pem" \
+            --version "$RELEASE_VERSION" --revision "$SOURCE_SHA" --repository "$GITHUB_REPOSITORY" \
+            --stable-metadata-only --with-report
+      - uses: actions/upload-artifact@v4
+        if: always() && env.RELEASE_FILES != ''
+        with:
+          name: gryphon-resumed-release-evidence
+          path: ${{ env.RELEASE_FILES }}/known-problems*.json
+          if-no-files-found: error
