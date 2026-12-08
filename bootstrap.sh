@@ -6,7 +6,7 @@ helper='__HOST_HELPER__'
 version='__HOST_HELPER_VERSION__'
 public_key='__HOST_HELPER_PUBLIC_KEY_BASE64__'
 servitor_tag='__SERVITOR_TAG__'
-updater_bootstrap_sha='__UPDATER_BOOTSTRAP_SHA256__'
+servitor_bootstrap_sha='__SERVITOR_BOOTSTRAP_SHA256__'
 repository="psewdon1m-exocortex/$helper"
 base="https://github.com/$repository/releases/download/$helper-v$version"
 fail() { printf '%s\n' "$helper bootstrap: $*" >&2; exit 1; }
@@ -56,22 +56,31 @@ print(json.load(open(sys.argv[1]))['sha256'])
 PY
 )
 printf '%s  %s\n' "$expected" "$work/$artifact" | sha256sum -c - >/dev/null || fail 'helper archive digest mismatch'
-if ! command -v updater >/dev/null 2>&1 || ! updater host capabilities >/dev/null 2>&1; then
-  updater_base="https://github.com/psewdon1m-exocortex/servitor/releases/download/$servitor_tag"
-  download "$updater_base/bootstrap.sh" "$work/updater-bootstrap.sh" 1048576 120
-  printf '%s  %s\n' "$updater_bootstrap_sha" "$work/updater-bootstrap.sh" | sha256sum -c - >/dev/null || fail 'pinned Updater bootstrap digest mismatch'
-  sh "$work/updater-bootstrap.sh"
+select_servitor_cli() {
+  for cli in servitor updater; do
+    if command -v "$cli" >/dev/null 2>&1 && "$cli" host capabilities >/dev/null 2>&1; then
+      printf '%s\n' "$cli"
+      return 0
+    fi
+  done
+  return 1
+}
+if ! servitor_cli=$(select_servitor_cli); then
+  servitor_base="https://github.com/psewdon1m-exocortex/servitor/releases/download/$servitor_tag"
+  download "$servitor_base/bootstrap.sh" "$work/servitor-bootstrap.sh" 1048576 120
+  printf '%s  %s\n' "$servitor_bootstrap_sha" "$work/servitor-bootstrap.sh" | sha256sum -c - >/dev/null || fail 'pinned Servitor bootstrap digest mismatch'
+  sh "$work/servitor-bootstrap.sh"
+  servitor_cli=$(select_servitor_cli) || fail 'Servitor host-dependency protocol is unavailable; update Servitor first'
 fi
-updater host capabilities >/dev/null 2>&1 || fail 'Updater host-dependency protocol is unavailable; update Updater first'
-updater "$helper" install --bundle "$work"
-updater host seed-source "$helper" "https://github.com/$repository"
+"$servitor_cli" "$helper" install --bundle "$work"
+"$servitor_cli" host seed-source "$helper" "https://github.com/$repository"
 printf '%s\n' "$helper is installed."
 if [ "$helper" = gryphon ]; then
   printf '%s\n' \
     'Host configuration is in /etc/gryphon/gryphon.env.' \
     'Set GRYPHON_PUBLIC_ORIGIN to the public HTTPS origin, or configure GRYPHON_KERNEL_URL and GRYPHON_KERNEL_TOKEN_FILE for Kernel discovery.' \
-    'Use sudo servitor tui to register and pair the Telegram adapter. The compatible command is sudo updater tui.' \
+    "Open the Servitor TUI with sudo $servitor_cli tui to register and pair the Telegram adapter." \
     'Validate the running instance with sudo gryphon status.'
 else
-  printf '%s\n' 'Configure external integrations in sudo updater tui.'
+  printf '%s\n' "Configure external integrations in the Servitor TUI with sudo $servitor_cli tui."
 fi
